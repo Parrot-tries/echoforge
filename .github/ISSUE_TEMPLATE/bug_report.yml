@@ -1,0 +1,65 @@
+name: Bug report
+description: Report incorrect behavior with synthetic reproduction steps and no private data.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy first:** do not paste private workspace paths, usernames, database files, tokens, credentials or logs from a real workspace. Use synthetic paths such as `C:\work\synthetic-demo` or `/tmp/synthetic-demo`.
+        Do not report security vulnerabilities here. Use the repository's **Security → Report a vulnerability** tab (see SECURITY.md).
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What went wrong, in one or two sentences?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use a synthetic workspace under a temporary directory.
+      placeholder: |
+        1. echoforge init
+        2. echoforge workspace add ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exit code and error code (`--json` output) when possible. Remove private paths.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (redacted)
+      description: Output of `echoforge --version`, `echoforge doctor --json` (remove private paths) and your OS/Rust version.
+      render: text
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Other (describe below)
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy confirmation
+      options:
+        - label: I removed private paths, usernames, tokens, credentials and personal data from this report and all attachments.
+          required: true

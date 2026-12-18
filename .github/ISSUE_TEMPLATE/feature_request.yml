@@ -1,0 +1,53 @@
+name: Feature request
+description: Propose a focused improvement that fits ECHOFORGE's privacy and evidence rules.
+title: "feature: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ECHOFORGE never claims to reconstruct unobserved state, never collects secrets/keystrokes/clipboard/browser history, and never executes workspace content. Features that need a new observation category must include an explicit opt-in, documentation updates and tests that it is off by default.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should ECHOFORGE do? Include the CLI/JSON shape if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Privacy and safety impact
+      description: What new data would be collected or stored, where, and how is it opted in and deleted? If none, say so.
+    validations:
+      required: true
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Related milestone (if known)
+      options:
+        - Not sure
+        - M2 observation
+        - M3 timeline
+        - M4-M5 snapshots
+        - M6-M7 environment drift
+        - M8 graph
+        - M9 search/backup/retention
+        - M10 TUI
+        - M11-M12 hardening/release
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints check
+      options:
+        - label: This request does not need keylogging, screenshots, clipboard capture, browser history, credential collection, telemetry or network access enabled by default.
+          required: true
+        - label: I did not include private paths, tokens or personal data in this request.
+          required: true

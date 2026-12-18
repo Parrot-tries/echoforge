@@ -1,0 +1,21 @@
+[package]
+name = "echoforge-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Domain types, identifiers, invariants and typed errors for ECHOFORGE"
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+unicode-normalization = { workspace = true }
+uuid = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }

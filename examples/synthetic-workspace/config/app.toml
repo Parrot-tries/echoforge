@@ -1,0 +1,5 @@
+# SYNTHETIC DEMO CONFIG — not a real application configuration.
+# Values are invented placeholders for drift and config-inventory examples.
+app_name = "synthetic-demo"
+theme = "default"
+placeholder_value = "synthetic-demo-value"

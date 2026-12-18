@@ -1,0 +1,3 @@
+SYNTHETIC DEMO FILE — invented content for ECHOFORGE examples.
+Hello from the synthetic workspace.
+Try changing this line after observation is enabled (M2) and inspecting the timeline later.
