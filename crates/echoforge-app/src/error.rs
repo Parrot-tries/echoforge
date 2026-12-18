@@ -10,6 +10,7 @@
 //! * 6 command not available in this build
 
 use echoforge_core::CoreError;
+use echoforge_observer::ObserverError;
 use echoforge_storage::StorageError;
 use std::path::PathBuf;
 use thiserror::Error;
@@ -88,6 +89,45 @@ pub enum AppError {
         milestone: &'static str,
     },
 
+    #[error("invalid exclusion pattern '{pattern}': {reason}")]
+    InvalidExcludePattern { pattern: String, reason: String },
+
+    #[error("exclusion rule '{pattern}' already exists for this workspace")]
+    DuplicateExcludeRule { pattern: String },
+
+    #[error("no exclusion rule '{pattern}' exists for workspace '{workspace}'")]
+    ExcludeRuleNotFound { workspace: String, pattern: String },
+
+    #[error("workspace '{workspace}' is paused; observation is not allowed")]
+    WorkspacePaused { workspace: String },
+
+    #[error("workspace '{workspace}' has not consented to filesystem event observation")]
+    ScopeNotConsented { workspace: String },
+
+    #[error("another observer is already running (pid {pid}, session {session_id}, workspace {workspace_id})")]
+    ObserverAlreadyRunning {
+        pid: u32,
+        session_id: String,
+        workspace_id: String,
+    },
+
+    #[error(
+        "observer lock is stale (pid {pid}, session {session_id}); the process is not running"
+    )]
+    StaleObserverLock { pid: u32, session_id: String },
+
+    #[error("the observer did not stop within {waited_secs} second(s) (session {session_id})")]
+    ObserverStopTimeout {
+        session_id: String,
+        waited_secs: u64,
+    },
+
+    #[error("the data directory is the workspace root itself; observing would record ECHOFORGE's own files")]
+    DataDirOverlapsWorkspace { path: PathBuf },
+
+    #[error(transparent)]
+    Observer(#[from] ObserverError),
+
     #[error("internal error: {message}")]
     Internal { message: String },
 }
@@ -120,6 +160,7 @@ impl AppError {
                 StorageError::SchemaUnsupported(_) => "schema_unsupported",
                 StorageError::DuplicateName { .. } => "duplicate_workspace_name",
                 StorageError::DuplicatePath { .. } => "duplicate_workspace_path",
+                StorageError::DuplicateExcludeRule { .. } => "duplicate_exclude_rule",
                 StorageError::CorruptData { .. } => "corrupt_data",
                 StorageError::Internal(_) => "storage_internal",
             },
@@ -140,6 +181,23 @@ impl AppError {
             Self::ConfirmationRequired { .. } => "confirmation_required",
             Self::Conflict => "conflict",
             Self::Unavailable { .. } => "unavailable",
+            Self::InvalidExcludePattern { .. } => "invalid_exclude_pattern",
+            Self::DuplicateExcludeRule { .. } => "duplicate_exclude_rule",
+            Self::ExcludeRuleNotFound { .. } => "exclude_rule_not_found",
+            Self::WorkspacePaused { .. } => "workspace_paused",
+            Self::ScopeNotConsented { .. } => "scope_not_consented",
+            Self::ObserverAlreadyRunning { .. } => "observer_already_running",
+            Self::StaleObserverLock { .. } => "stale_observer_lock",
+            Self::ObserverStopTimeout { .. } => "observer_stop_timeout",
+            Self::DataDirOverlapsWorkspace { .. } => "data_dir_overlaps_workspace",
+            Self::Observer(err) => match err {
+                ObserverError::InvalidPattern { .. } => "invalid_exclude_pattern",
+                ObserverError::LockExists { .. } => "observer_already_running",
+                ObserverError::LockFile { .. } | ObserverError::ControlFile { .. } => {
+                    "observer_lock_error"
+                }
+                ObserverError::Watch { .. } | ObserverError::Io { .. } => "observer_io_error",
+            },
             Self::Internal { .. } => "internal_error",
         }
     }
@@ -147,14 +205,31 @@ impl AppError {
     /// Process exit code for this error.
     pub fn exit_code(&self) -> i32 {
         match self {
-            Self::WorkspaceNotFound { .. } | Self::AmbiguousWorkspace { .. } => 3,
-            Self::ConsentRequired | Self::ConfirmationRequired { .. } => 5,
+            Self::WorkspaceNotFound { .. }
+            | Self::AmbiguousWorkspace { .. }
+            | Self::ExcludeRuleNotFound { .. } => 3,
+            Self::ConsentRequired
+            | Self::ConfirmationRequired { .. }
+            | Self::ScopeNotConsented { .. } => 5,
             Self::Unavailable { .. } => 6,
-            Self::Conflict | Self::BackupDestinationExists { .. } => 4,
+            Self::Conflict
+            | Self::BackupDestinationExists { .. }
+            | Self::DuplicateExcludeRule { .. }
+            | Self::WorkspacePaused { .. }
+            | Self::ObserverAlreadyRunning { .. }
+            | Self::StaleObserverLock { .. }
+            | Self::ObserverStopTimeout { .. }
+            | Self::DataDirOverlapsWorkspace { .. } => 4,
+            Self::Observer(
+                ObserverError::LockExists { .. }
+                | ObserverError::LockFile { .. }
+                | ObserverError::ControlFile { .. },
+            ) => 4,
             Self::Core(CoreError::InvalidWorkspaceTransition { .. }) => 4,
             Self::Storage(
                 StorageError::DuplicateName { .. }
                 | StorageError::DuplicatePath { .. }
+                | StorageError::DuplicateExcludeRule { .. }
                 | StorageError::BackupTargetExists { .. },
             ) => 4,
             _ => 1,
@@ -230,6 +305,58 @@ impl AppError {
             Self::Storage(StorageError::DuplicateName { .. }) => {
                 Some("Choose a different --name for the workspace.".to_string())
             }
+            Self::InvalidExcludePattern { .. } => Some(
+                "Use forward slashes. Patterns may be a file or directory name, a path relative to the workspace root, or a leading-slash anchored pattern. A trailing '/' matches directories only; '!' negation and '\' are not supported."
+                    .to_string(),
+            ),
+            Self::DuplicateExcludeRule { .. } | Self::Storage(StorageError::DuplicateExcludeRule { .. }) => Some(
+                "Run `echoforge workspace exclude list <workspace>` to see the existing rules."
+                    .to_string(),
+            ),
+            Self::ExcludeRuleNotFound { .. } => Some(
+                "Run `echoforge workspace exclude list <workspace>` to see stored rules."
+                    .to_string(),
+            ),
+            Self::WorkspacePaused { .. } => Some(
+                "Resume the workspace with `echoforge workspace resume <workspace>` before starting observation."
+                    .to_string(),
+            ),
+            Self::ScopeNotConsented { .. } => Some(
+                "Observation stays off. The stored consent scope for this workspace does not include filesystem events."
+                    .to_string(),
+            ),
+            Self::ObserverAlreadyRunning { .. } => Some(
+                "Run `echoforge observe status` to see it, or `echoforge observe stop` to stop it."
+                    .to_string(),
+            ),
+            Self::StaleObserverLock { .. } => Some(
+                "Run `echoforge observe stop` to clear the stale lock, then run `echoforge observe start <workspace>` again."
+                    .to_string(),
+            ),
+            Self::ObserverStopTimeout { .. } => Some(
+                "The observer did not stop in time. Check `echoforge observe status`, then try `echoforge observe stop` again."
+                    .to_string(),
+            ),
+            Self::DataDirOverlapsWorkspace { .. } => Some(
+                "Choose a data directory outside the enrolled workspace root. A data directory inside a subdirectory of the workspace is excluded automatically."
+                    .to_string(),
+            ),
+            Self::Observer(err) => match err {
+                ObserverError::LockFile { .. } | ObserverError::ControlFile { .. } => Some(
+                    "Run `echoforge observe stop` to clear stale observer control files, then try again."
+                        .to_string(),
+                ),
+                ObserverError::Watch { .. } | ObserverError::Io { .. } => Some(
+                    "Check that the enrolled workspace directory exists and is readable."
+                        .to_string(),
+                ),
+                ObserverError::InvalidPattern { .. } => Some(
+                    "Use forward slashes and do not use '!' negation or '\'.".to_string(),
+                ),
+                ObserverError::LockExists { .. } => Some(
+                    "Run `echoforge observe status` to see the current observer.".to_string(),
+                ),
+            },
             _ => None,
         }
     }

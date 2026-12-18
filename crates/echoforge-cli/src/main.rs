@@ -9,12 +9,16 @@ mod cli;
 mod render;
 
 use clap::Parser;
-use cli::{BackupCommand, Cli, Command, ConfigCommand, WorkspaceCommand};
+use cli::{
+    BackupCommand, Cli, Command, ConfigCommand, ExcludeCommand, ObserveCommand, WorkspaceCommand,
+};
 use echoforge_app::backup::{create_backup, verify_backup};
 use echoforge_app::config_view::effective_config;
 use echoforge_app::diagnostics::{run_doctor, run_health};
 use echoforge_app::error::AppError;
+use echoforge_app::exclude_ops::{add_exclude, list_excludes, remove_exclude};
 use echoforge_app::init::initialize;
+use echoforge_app::observer_ops::{observer_status, run_observer, stop_observer};
 use echoforge_app::paths::path_text;
 use echoforge_app::workspace_ops::{
     add_workspace, forget_workspace, get_workspace, list_workspaces, set_paused,
@@ -127,10 +131,7 @@ async fn execute(cli: Cli) -> Result<Output, AppError> {
                 })
             }
         }
-        Command::Observe { command } => Err(AppError::Unavailable {
-            command: command.name(),
-            milestone: "M2",
-        }),
+        Command::Observe { command } => execute_observe(command, data_dir, json).await,
         Command::Timeline(_) => Err(AppError::Unavailable {
             command: "timeline",
             milestone: "M3",
@@ -227,6 +228,103 @@ async fn execute_workspace(
                 )
             } else {
                 Ok(human(render::workspace_forgotten(&outcome)))
+            }
+        }
+        WorkspaceCommand::Exclude { command } => execute_exclude(command, data_dir, json).await,
+    }
+}
+
+async fn execute_exclude(
+    command: ExcludeCommand,
+    data_dir: Option<&Path>,
+    json: bool,
+) -> Result<Output, AppError> {
+    match command {
+        ExcludeCommand::List { workspace } => {
+            let app = App::open(data_dir).await?;
+            let result = list_excludes(&app, &workspace).await;
+            app.close().await;
+            let outcome = result?;
+            if json {
+                json_output(
+                    "workspace.exclude.list",
+                    &json!({ "exclusions": outcome }),
+                    0,
+                )
+            } else {
+                Ok(human(render::exclude_list(&outcome)))
+            }
+        }
+        ExcludeCommand::Add {
+            workspace,
+            pattern,
+            dry_run,
+        } => {
+            let app = App::open(data_dir).await?;
+            let result = add_exclude(&app, &workspace, &pattern, dry_run).await;
+            app.close().await;
+            let outcome = result?;
+            if json {
+                json_output("workspace.exclude.add", &json!({ "exclusion": outcome }), 0)
+            } else {
+                Ok(human(render::exclude_add(&outcome)))
+            }
+        }
+        ExcludeCommand::Remove { workspace, pattern } => {
+            let app = App::open(data_dir).await?;
+            let result = remove_exclude(&app, &workspace, &pattern).await;
+            app.close().await;
+            let outcome = result?;
+            if json {
+                json_output(
+                    "workspace.exclude.remove",
+                    &json!({ "exclusion": outcome }),
+                    0,
+                )
+            } else {
+                Ok(human(render::exclude_remove(&outcome)))
+            }
+        }
+    }
+}
+
+async fn execute_observe(
+    command: ObserveCommand,
+    data_dir: Option<&Path>,
+    json: bool,
+) -> Result<Output, AppError> {
+    match command {
+        ObserveCommand::Start { workspace } => {
+            let app = App::open(data_dir).await?;
+            let result = run_observer(&app, &workspace).await;
+            app.close().await;
+            let outcome = result?;
+            if json {
+                json_output("observe.start", &json!({ "observer": outcome }), 0)
+            } else {
+                Ok(human(render::observe_start(&outcome)))
+            }
+        }
+        ObserveCommand::Status => {
+            let app = App::open(data_dir).await?;
+            let result = observer_status(&app).await;
+            app.close().await;
+            let outcome = result?;
+            if json {
+                json_output("observe.status", &json!({ "observer": outcome }), 0)
+            } else {
+                Ok(human(render::observe_status(&outcome)))
+            }
+        }
+        ObserveCommand::Stop => {
+            let app = App::open(data_dir).await?;
+            let result = stop_observer(&app).await;
+            app.close().await;
+            let outcome = result?;
+            if json {
+                json_output("observe.stop", &json!({ "observer": outcome }), 0)
+            } else {
+                Ok(human(render::observe_stop(&outcome)))
             }
         }
     }

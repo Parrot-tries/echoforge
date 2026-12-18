@@ -4,9 +4,9 @@
 //! directory. Unknown keys are rejected so a typo cannot silently disable a
 //! safety limit. Every value is validated before any observer starts.
 //!
-//! The observer-related settings (`max_pending_events`,
-//! `reconcile_interval_secs`, `builtin_excludes_enabled`) are defined and
-//! validated now; the observation engine that consumes them arrives in M2.
+//! The observer consumes `max_pending_events` (bounded queue),
+//! `reconcile_interval_secs` (periodic reconciliation) and
+//! `builtin_excludes_enabled` (built-in generated-directory exclusions).
 
 use crate::error::CoreError;
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ use std::fmt;
 pub const CONFIG_VERSION: u32 = 1;
 
 /// Version of the logical data model stored in SQLite.
-pub const DATA_MODEL_VERSION: u32 = 1;
+pub const DATA_MODEL_VERSION: u32 = 2;
 
 /// Lower bound for the observer's bounded pending-event queue.
 pub const MIN_PENDING_EVENTS: u32 = 16;

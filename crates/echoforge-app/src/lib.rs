@@ -9,7 +9,9 @@ pub mod config_view;
 pub mod context;
 pub mod diagnostics;
 pub mod error;
+pub mod exclude_ops;
 pub mod init;
+pub mod observer_ops;
 pub mod paths;
 pub mod workspace_ops;
 

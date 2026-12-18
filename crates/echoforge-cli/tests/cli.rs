@@ -8,7 +8,8 @@
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_echoforge"))
@@ -72,6 +73,59 @@ fn make_workspace_dir(root: &Path, name: &str) -> PathBuf {
     dir
 }
 
+fn spawn_observer(home: &Path, reference: &str) -> Child {
+    binary()
+        .env("ECHOFORGE_HOME", home)
+        .env_remove("ECHOFORGE_LOG")
+        .args(["--json", "observe", "start", reference])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn observer")
+}
+
+fn wait_for_observer<F>(home: &Path, what: &str, timeout: Duration, predicate: F) -> Value
+where
+    F: Fn(&Value) -> bool,
+{
+    let deadline = Instant::now() + timeout;
+    let mut last = Value::Null;
+    loop {
+        let (code, value) = json_with_home(home, &["observe", "status"]);
+        if code == 0 {
+            if predicate(&value) {
+                return value;
+            }
+            last = value;
+        }
+        if Instant::now() >= deadline {
+            panic!("timed out waiting for {what}; last status: {last}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn wait_child(mut child: Child, timeout: Duration) -> Output {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait().expect("try_wait failed") {
+            Some(_) => return child.wait_with_output().expect("wait_with_output failed"),
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                panic!("observer child did not exit in time");
+            }
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+fn parse_json_output(output: &Output) -> Value {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    serde_json::from_str(&stdout)
+        .unwrap_or_else(|err| panic!("invalid JSON ({err})\nstdout: {stdout}\nstderr: {stderr}"))
+}
+
 #[test]
 fn init_is_idempotent_and_reports_state() {
     let temp = tempfile::tempdir().unwrap();
@@ -85,7 +139,7 @@ fn init_is_idempotent_and_reports_state() {
     let data = &value["data"];
     assert_eq!(data["config_created"], true);
     assert_eq!(data["database_created"], true);
-    assert_eq!(data["data_model_version"], 1);
+    assert_eq!(data["data_model_version"], 2);
     assert_eq!(data["data_dir_source"], "env:ECHOFORGE_HOME");
     assert_eq!(data["data_dir"].as_str().unwrap(), home.to_string_lossy());
     assert!(home.join("config.toml").is_file());
@@ -437,19 +491,23 @@ fn health_reports_real_state_and_does_not_pretend_to_observe() {
     let report = &value["data"];
     assert_eq!(report["status"], "ok");
     assert_eq!(report["summary"]["failure"], 0);
-    assert!(report["summary"]["skipped"].as_u64().unwrap() >= 1);
+    assert_eq!(report["summary"]["skipped"], 0);
     assert_eq!(report["workspaces"]["total"], 2);
     assert_eq!(report["workspaces"]["active"], 1);
     assert_eq!(report["workspaces"]["paused"], 1);
-    assert_eq!(report["data_model_version"], "1");
-    assert_eq!(report["observer"]["status"], "not_available");
+    assert_eq!(report["data_model_version"], "2");
+    assert_eq!(report["observer"]["status"], "not_running");
+    assert!(report["observer"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("no observer is running"));
     assert!(report["database_size_bytes"].as_u64().unwrap() > 0);
     let checks = report["checks"].as_array().unwrap();
     let observer = checks
         .iter()
         .find(|check| check["name"] == "observer")
         .expect("observer check missing");
-    assert_eq!(observer["status"], "skipped");
+    assert_eq!(observer["status"], "ok");
     assert!(checks
         .iter()
         .any(|check| check["name"] == "database_quick_check" && check["status"] == "ok"));
@@ -501,7 +559,7 @@ fn doctor_handles_uninitialized_healthy_and_broken_config() {
         .any(|check| check["name"] == "configuration" && check["status"] == "ok"));
     assert!(checks
         .iter()
-        .any(|check| check["name"] == "observer" && check["status"] == "skipped"));
+        .any(|check| check["name"] == "observer" && check["status"] == "ok"));
 
     let output = run_with_home(&home, &["doctor"]);
     assert_eq!(output.status.code(), Some(0));
@@ -647,7 +705,7 @@ fn backup_create_and_verify_with_manifest() {
     let manifest = &default_backup["manifest"];
     assert_eq!(manifest["schema_version"], 1);
     assert_eq!(manifest["echoforge_version"], "0.1.0");
-    assert_eq!(manifest["data_model_version"], "1");
+    assert_eq!(manifest["data_model_version"], "2");
     let created_at = manifest["created_at"].as_str().unwrap();
     assert!(created_at.ends_with('Z'), "{created_at}");
     let integrity = &manifest["integrity"];
@@ -666,11 +724,20 @@ fn backup_create_and_verify_with_manifest() {
     );
     assert_eq!(integrity["integrity_check"], "ok");
     assert_eq!(integrity["foreign_key_violations"], 0);
-    assert_eq!(integrity["migrations_applied"], 1);
+    assert_eq!(integrity["migrations_applied"], 2);
     assert_eq!(integrity["row_counts"]["workspaces"], 1);
     assert_eq!(integrity["row_counts"]["workspace_excludes"], 0);
     assert_eq!(integrity["row_counts"]["meta"], 1);
-    assert_eq!(integrity["row_counts"]["_sqlx_migrations"], 1);
+    assert_eq!(integrity["row_counts"]["_sqlx_migrations"], 2);
+    for table in [
+        "observer_sessions",
+        "events",
+        "observed_files",
+        "observation_checkpoints",
+        "observation_gaps",
+    ] {
+        assert_eq!(integrity["row_counts"][table], 0, "table {table}");
+    }
 
     // The manifest on disk is exactly what the command reported.
     let on_disk: Value =
@@ -871,9 +938,6 @@ fn unavailable_commands_are_honest_and_change_nothing() {
     let snapshot_id = "ws_00000000000000000000000000000000";
 
     let commands: &[&[&str]] = &[
-        &["observe", "start", snapshot_id],
-        &["observe", "status"],
-        &["observe", "stop"],
         &["timeline", "--workspace", snapshot_id, "--limit", "10"],
         &["snapshot", "create", snapshot_id],
         &["snapshot", "compare", "snap-a", "snap-b"],
@@ -911,7 +975,10 @@ fn unavailable_commands_are_honest_and_change_nothing() {
         "unavailable commands must not create a data directory"
     );
 
-    let output = run_with_home(&missing_home, &["observe", "status"]);
+    let output = run_with_home(
+        &missing_home,
+        &["timeline", "--workspace", snapshot_id, "--limit", "10"],
+    );
     assert_eq!(output.status.code(), Some(6));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("not available"), "{stderr}");
@@ -941,4 +1008,470 @@ fn errors_are_clear_for_uninitialized_store_and_missing_workspace() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("no workspace matches 'nope'"), "{stderr}");
     assert!(stderr.contains("workspace list"), "{stderr}");
+}
+
+#[test]
+fn workspace_excludes_support_dry_run_add_list_and_remove() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    init_store(&home);
+    let project = make_workspace_dir(temp.path(), "exclude-ws");
+    fs::write(project.join("notes.tmp"), "temporary notes").unwrap();
+    fs::write(project.join("debug.log"), "log line").unwrap();
+    fs::write(project.join(".echoforgeignore"), "*.log\n").unwrap();
+    fs::create_dir_all(project.join("node_modules/pkg")).unwrap();
+    fs::write(project.join("node_modules/pkg/index.js"), "module").unwrap();
+    let args = add_args(&project, "Exclude Alpha", &["--consent"]);
+    let (code, value) = json_with_home(&home, &refs(&args));
+    assert_eq!(code, 0, "{value}");
+
+    // Dry-run: scans read-only, shows exclusions with their deciding rule,
+    // and persists nothing.
+    let (code, value) = json_with_home(
+        &home,
+        &[
+            "workspace",
+            "exclude",
+            "add",
+            "Exclude Alpha",
+            "*.tmp",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["command"], "workspace.exclude.add");
+    let exclusion = &value["data"]["exclusion"];
+    assert_eq!(exclusion["pattern"], "*.tmp");
+    assert_eq!(exclusion["dry_run"], true);
+    assert_eq!(exclusion["persisted"], false);
+    assert!(exclusion["created_at"].is_null());
+    let preview = &exclusion["preview"];
+    assert_eq!(preview["scan_complete"], true);
+    assert!(preview["scanned_entries"].as_u64().unwrap() >= 2);
+    let items = preview["would_exclude"].as_array().unwrap();
+    let find_item = |path: &str| -> &Value {
+        items
+            .iter()
+            .find(|item| item["relative_path"] == path)
+            .unwrap_or_else(|| panic!("item {path} missing from dry-run: {preview}"))
+    };
+    let tmp_item = find_item("notes.tmp");
+    assert_eq!(tmp_item["entry_type"], "file");
+    assert_eq!(tmp_item["excluded_by"]["source"], "workspace");
+    assert_eq!(tmp_item["excluded_by"]["pattern"], "*.tmp");
+    let log_item = find_item("debug.log");
+    assert_eq!(log_item["excluded_by"]["source"], "ignore_file");
+    assert_eq!(log_item["excluded_by"]["pattern"], "*.log");
+    let modules_item = find_item("node_modules");
+    assert_eq!(modules_item["entry_type"], "dir");
+    assert_eq!(modules_item["excluded_by"]["source"], "builtin");
+    assert_eq!(modules_item["excluded_by"]["pattern"], "node_modules/");
+    let ignore_item = find_item(".echoforgeignore");
+    assert_eq!(ignore_item["excluded_by"]["source"], "internal");
+    assert!(!items
+        .iter()
+        .any(|item| item["relative_path"] == "src/main.txt"));
+
+    // The dry run did not save the rule or change workspace files.
+    let (code, value) = json_with_home(&home, &["workspace", "exclude", "list", "Exclude Alpha"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(
+        value["data"]["exclusions"]["workspace_rules"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        fs::read_to_string(project.join(".echoforgeignore")).unwrap(),
+        "*.log\n"
+    );
+    assert!(project.join("notes.tmp").is_file());
+    let output = run_with_home(
+        &home,
+        &[
+            "workspace",
+            "exclude",
+            "add",
+            "Exclude Alpha",
+            "*.tmp",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run"), "{stdout}");
+    assert!(stdout.contains("No rule was saved"), "{stdout}");
+
+    // Apply and inspect the stored rule.
+    let (code, value) = json_with_home(
+        &home,
+        &["workspace", "exclude", "add", "Exclude Alpha", "*.tmp"],
+    );
+    assert_eq!(code, 0, "{value}");
+    let exclusion = &value["data"]["exclusion"];
+    assert_eq!(exclusion["dry_run"], false);
+    assert_eq!(exclusion["persisted"], true);
+    assert!(exclusion.get("preview").is_none());
+    assert!(exclusion["created_at"].as_str().unwrap().ends_with('Z'));
+
+    let (code, value) = json_with_home(&home, &["workspace", "exclude", "list", "Exclude Alpha"]);
+    assert_eq!(code, 0, "{value}");
+    let exclusions = &value["data"]["exclusions"];
+    let rules = exclusions["workspace_rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0]["pattern"], "*.tmp");
+    assert_eq!(exclusions["ignore_file"]["exists"], true);
+    assert_eq!(
+        exclusions["ignore_file"]["rules"],
+        serde_json::json!(["*.log"])
+    );
+    assert_eq!(exclusions["builtin_excludes_enabled"], true);
+    assert!(exclusions["builtin_rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|rule| rule == "node_modules/"));
+    assert_eq!(
+        exclusions["internal_exclusions"],
+        serde_json::json!([".echoforgeignore"])
+    );
+
+    // Duplicate and invalid patterns have stable errors and exit codes.
+    let (code, value) = json_with_home(
+        &home,
+        &["workspace", "exclude", "add", "Exclude Alpha", "*.tmp"],
+    );
+    assert_eq!(code, 4, "{value}");
+    assert_eq!(value["error"]["code"], "duplicate_exclude_rule");
+    assert!(value["error"]["hint"]
+        .as_str()
+        .unwrap()
+        .contains("exclude list"));
+    for bad in ["!keep", "a\\\\b", "../escape", ""] {
+        let (code, value) = json_with_home(
+            &home,
+            &["workspace", "exclude", "add", "Exclude Alpha", bad],
+        );
+        assert_eq!(code, 1, "{bad}: {value}");
+        assert_eq!(value["error"]["code"], "invalid_exclude_pattern", "{bad}");
+        assert!(value["error"]["hint"].is_string());
+    }
+
+    let (code, value) = json_with_home(
+        &home,
+        &["workspace", "exclude", "remove", "Exclude Alpha", "*.tmp"],
+    );
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["command"], "workspace.exclude.remove");
+    assert_eq!(value["data"]["exclusion"]["removed"], true);
+    let (code, value) = json_with_home(
+        &home,
+        &["workspace", "exclude", "remove", "Exclude Alpha", "*.tmp"],
+    );
+    assert_eq!(code, 3, "{value}");
+    assert_eq!(value["error"]["code"], "exclude_rule_not_found");
+    let (code, value) = json_with_home(&home, &["workspace", "exclude", "list", "Exclude Alpha"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(
+        value["data"]["exclusions"]["workspace_rules"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // Nothing in the workspace was modified or deleted.
+    assert_eq!(
+        fs::read_to_string(project.join("src/main.txt")).unwrap(),
+        "fn main() {}\n"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("notes.tmp")).unwrap(),
+        "temporary notes"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("debug.log")).unwrap(),
+        "log line"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("node_modules/pkg/index.js")).unwrap(),
+        "module"
+    );
+}
+
+#[test]
+fn observer_records_events_and_stops_cooperatively() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    init_store(&home);
+    let project = make_workspace_dir(temp.path(), "observer-ws");
+    let args = add_args(&project, "Observer Alpha", &["--consent"]);
+    let (code, value) = json_with_home(&home, &refs(&args));
+    assert_eq!(code, 0, "{value}");
+
+    let child = spawn_observer(&home, "Observer Alpha");
+    let child_pid = child.id() as u64;
+    let status = wait_for_observer(
+        &home,
+        "observer running",
+        Duration::from_secs(15),
+        |value| {
+            value["data"]["observer"]["state"] == "running"
+                && value["data"]["observer"]["lock"]["pid"].as_u64() == Some(child_pid)
+                && value["data"]["observer"]["observation"]["checkpoint"]["last_reconcile_complete"]
+                    == true
+        },
+    );
+    let observer = &status["data"]["observer"];
+    assert_eq!(observer["lock"]["process_alive"], true);
+    assert_eq!(observer["session"]["status"], "running");
+    assert_eq!(observer["observation"]["workspace_name"], "Observer Alpha");
+    assert_eq!(
+        observer["observation"]["checkpoint"]["last_reconcile_reason"],
+        "startup"
+    );
+    assert_eq!(
+        observer["observation"]["checkpoint"]["last_reconcile_complete"],
+        true
+    );
+    assert!(observer["observation"]["indexed_entries"].as_i64().unwrap() >= 2);
+
+    // A second observer on the same data directory is refused.
+    let (code, value) = json_with_home(&home, &["observe", "start", "Observer Alpha"]);
+    assert_eq!(code, 4, "{value}");
+    assert_eq!(value["error"]["code"], "observer_already_running");
+    assert!(value["error"]["hint"]
+        .as_str()
+        .unwrap()
+        .contains("observe stop"));
+
+    // Create a file and wait for an event.
+    fs::write(project.join("new.txt"), "hello observer").unwrap();
+    let status = wait_for_observer(&home, "created event", Duration::from_secs(15), |value| {
+        value["data"]["observer"]["observation"]["events"]
+            .as_i64()
+            .unwrap_or(0)
+            >= 1
+    });
+    let events_after_create = status["data"]["observer"]["observation"]["events"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(
+        status["data"]["observer"]["session"]["events_recorded"],
+        events_after_create
+    );
+
+    // Modify an existing file; metadata is captured by the stored consent scope.
+    fs::write(project.join("src/main.txt"), "fn main() { changed }\n").unwrap();
+    wait_for_observer(&home, "modified event", Duration::from_secs(15), |value| {
+        value["data"]["observer"]["observation"]["events"]
+            .as_i64()
+            .unwrap_or(0)
+            > events_after_create
+    });
+
+    let (code, value) = json_with_home(&home, &["observe", "stop"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["command"], "observe.stop");
+    let stop = &value["data"]["observer"];
+    assert_eq!(stop["stopped"], true);
+    assert_eq!(stop["stale_lock_removed"], false);
+    assert_eq!(stop["final_status"], "stopped");
+    assert!(stop["detail"].as_str().unwrap().contains("cooperatively"));
+
+    let output = wait_child(child, Duration::from_secs(15));
+    assert_eq!(output.status.code(), Some(0));
+    let final_value = parse_json_output(&output);
+    assert_eq!(final_value["ok"], true);
+    assert_eq!(final_value["command"], "observe.start");
+    let run = &final_value["data"]["observer"];
+    assert_eq!(run["status"], "stopped");
+    assert_eq!(run["stop_reason"], "stop_requested");
+    assert_eq!(run["workspace_name"], "Observer Alpha");
+    assert!(run["events_recorded"].as_i64().unwrap() >= 2);
+    assert!(run["duplicates_suppressed"].as_i64().unwrap() >= 0);
+    assert!(run["reconcile_count"].as_i64().unwrap() >= 1);
+    assert!(run["stopped_at"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(run["checkpoint"]["last_reconcile_complete"], true);
+
+    assert!(!home.join(".echoforge-observer.lock").exists());
+    assert!(!home.join(".echoforge-observer.stop").exists());
+    let (code, value) = json_with_home(&home, &["observe", "status"]);
+    assert_eq!(code, 0, "{value}");
+    let observer = &value["data"]["observer"];
+    assert_eq!(observer["state"], "not_running");
+    assert_eq!(observer["session"]["status"], "stopped");
+    assert_eq!(observer["session"]["stop_reason"], "stop_requested");
+    assert!(observer["observation"]["events"].as_i64().unwrap() >= 2);
+    assert!(observer["observation"]["indexed_entries"].as_i64().unwrap() >= 3);
+    assert_eq!(observer["observation"]["open_gaps"], 0);
+
+    // Stopping again is an honest no-op.
+    let (code, value) = json_with_home(&home, &["observe", "stop"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["observer"]["stopped"], false);
+    assert!(value["data"]["observer"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("no observer is running"));
+
+    // The observer only read the workspace: our own writes are intact.
+    assert_eq!(
+        fs::read_to_string(project.join("new.txt")).unwrap(),
+        "hello observer"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("src/main.txt")).unwrap(),
+        "fn main() { changed }\n"
+    );
+}
+
+#[test]
+fn observer_stops_on_pause_and_stale_lock_is_reported_and_cleared() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    init_store(&home);
+    let project = make_workspace_dir(temp.path(), "pause-ws");
+    let args = add_args(&project, "Pause Alpha", &["--consent"]);
+    let (code, value) = json_with_home(&home, &refs(&args));
+    assert_eq!(code, 0, "{value}");
+    let workspace_id = value["data"]["workspace"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // First session establishes the checkpoint and stops cleanly.
+    let child = spawn_observer(&home, "Pause Alpha");
+    wait_for_observer(&home, "first run", Duration::from_secs(15), |value| {
+        value["data"]["observer"]["state"] == "running"
+    });
+    let (code, _) = json_with_home(&home, &["observe", "stop"]);
+    assert_eq!(code, 0);
+    let output = wait_child(child, Duration::from_secs(15));
+    assert_eq!(output.status.code(), Some(0));
+
+    // Second session records and recovers an observer_restart gap at startup.
+    let child = spawn_observer(&home, "Pause Alpha");
+    let status = wait_for_observer(
+        &home,
+        "restart gap recovered",
+        Duration::from_secs(15),
+        |value| {
+            value["data"]["observer"]["state"] == "running"
+                && value["data"]["observer"]["observation"]["latest_gap"]["reason"]
+                    == "observer_restart"
+                && value["data"]["observer"]["observation"]["latest_gap"]
+                    ["recovered_by_reconciliation"]
+                    == true
+        },
+    );
+    assert!(
+        !status["data"]["observer"]["observation"]["latest_gap"]["started_at"]
+            .as_str()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        status["data"]["observer"]["observation"]["gaps"]
+            .as_i64()
+            .unwrap()
+            >= 1
+    );
+
+    // Pausing the workspace stops the running observer.
+    let (code, value) = json_with_home(&home, &["workspace", "pause", "Pause Alpha"]);
+    assert_eq!(code, 0, "{value}");
+    let output = wait_child(child, Duration::from_secs(15));
+    assert_eq!(output.status.code(), Some(0));
+    let final_value = parse_json_output(&output);
+    let run = &final_value["data"]["observer"];
+    assert_eq!(run["status"], "stopped");
+    assert_eq!(run["stop_reason"], "workspace_paused");
+    assert!(!home.join(".echoforge-observer.lock").exists());
+    let (code, value) = json_with_home(&home, &["observe", "status"]);
+    assert_eq!(code, 0, "{value}");
+    let observer = &value["data"]["observer"];
+    assert_eq!(observer["state"], "not_running");
+    assert_eq!(observer["session"]["stop_reason"], "workspace_paused");
+
+    // Observation is refused while the workspace is paused.
+    let (code, value) = json_with_home(&home, &["observe", "start", "Pause Alpha"]);
+    assert_eq!(code, 4, "{value}");
+    assert_eq!(value["error"]["code"], "workspace_paused");
+    assert!(value["error"]["hint"].as_str().unwrap().contains("resume"));
+    let (code, _) = json_with_home(&home, &["workspace", "resume", "Pause Alpha"]);
+    assert_eq!(code, 0);
+
+    // A lock naming a dead process is reported as stale, not silently erased.
+    let stale_lock = home.join(".echoforge-observer.lock");
+    fs::write(
+        &stale_lock,
+        format!(
+            r#"{{"session_id":"obs_stale_test","workspace_id":"{workspace_id}","pid":4294967294,"started_at":"2026-12-18T00:00:00Z"}}"#
+        ),
+    )
+    .unwrap();
+    let (code, value) = json_with_home(&home, &["observe", "status"]);
+    assert_eq!(code, 0, "{value}");
+    let observer = &value["data"]["observer"];
+    assert_eq!(observer["state"], "stale_lock");
+    assert_eq!(observer["lock"]["process_alive"], false);
+    assert!(observer["detail"]
+        .as_str()
+        .unwrap()
+        .contains("observe stop"));
+
+    let (code, value) = json_with_home(&home, &["health"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["status"], "warning");
+    assert_eq!(value["data"]["observer"]["status"], "stale_lock");
+    let observer_check = value["data"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "observer")
+        .unwrap()
+        .clone();
+    assert_eq!(observer_check["status"], "warning");
+    assert!(observer_check["remediation"].is_string());
+
+    let (code, value) = json_with_home(&home, &["doctor"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["status"], "warning");
+    let observer_check = value["data"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "observer")
+        .unwrap()
+        .clone();
+    assert_eq!(observer_check["status"], "warning");
+    assert!(observer_check["remediation"].is_string());
+
+    // Starting refuses a stale lock and points to `observe stop`.
+    let (code, value) = json_with_home(&home, &["observe", "start", "Pause Alpha"]);
+    assert_eq!(code, 4, "{value}");
+    assert_eq!(value["error"]["code"], "stale_observer_lock");
+    assert!(value["error"]["hint"]
+        .as_str()
+        .unwrap()
+        .contains("observe stop"));
+    assert!(stale_lock.exists());
+
+    // `observe stop` clears the stale lock explicitly; no process was running.
+    let (code, value) = json_with_home(&home, &["observe", "stop"]);
+    assert_eq!(code, 0, "{value}");
+    let stop = &value["data"]["observer"];
+    assert_eq!(stop["stopped"], false);
+    assert_eq!(stop["stale_lock_removed"], true);
+    assert!(stop["detail"].as_str().unwrap().contains("stale"));
+    assert!(!stale_lock.exists());
+    let (code, value) = json_with_home(&home, &["observe", "status"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["observer"]["state"], "not_running");
+    let (code, value) = json_with_home(&home, &["health"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["status"], "ok");
+    assert_eq!(value["data"]["observer"]["status"], "not_running");
 }

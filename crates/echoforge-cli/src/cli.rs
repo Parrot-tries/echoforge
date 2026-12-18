@@ -14,7 +14,7 @@ use std::path::PathBuf;
     name = "echoforge",
     version,
     about = "ECHOFORGE — The Digital Environment Time Machine",
-    long_about = "ECHOFORGE records explicitly authorized workspace metadata and filesystem events, then makes that history searchable, comparable and explainable.\n\nObserve. Understand. Travel.\n\nThis is a pre-release build: init, workspace enrollment controls, config, health, doctor and backup are available. Commands marked [unavailable] are planned for later milestones and do nothing.",
+    long_about = "ECHOFORGE records explicitly authorized workspace metadata and filesystem events, then makes that history searchable, comparable and explainable.\n\nObserve. Understand. Travel.\n\nThis is a pre-release build: init, workspace enrollment controls, exclusions, the filesystem observer, config, health, doctor and backup are available. Commands marked [unavailable] are planned for later milestones and do nothing.",
     propagate_version = true,
     arg_required_else_help = true
 )]
@@ -55,7 +55,7 @@ pub enum Command {
     /// Detailed diagnostics (also works when the config or database is broken)
     Doctor,
 
-    /// Observe filesystem events [unavailable: planned for M2]
+    /// Observe filesystem events (foreground; stop with Ctrl+C or `observe stop`)
     Observe {
         #[command(subcommand)]
         command: ObserveCommand,
@@ -137,6 +137,39 @@ pub enum WorkspaceCommand {
         #[arg(long)]
         confirm: bool,
     },
+
+    /// Manage workspace exclusion rules (with read-only dry-run previews)
+    Exclude {
+        #[command(subcommand)]
+        command: ExcludeCommand,
+    },
+}
+
+/// Workspace exclusion commands.
+#[derive(Debug, Subcommand)]
+pub enum ExcludeCommand {
+    /// List effective exclusions and their sources
+    List {
+        /// Workspace ID, unique ID prefix, or name
+        workspace: String,
+    },
+    /// Add an exclusion rule (use --dry-run to preview without saving)
+    Add {
+        /// Workspace ID, unique ID prefix, or name
+        workspace: String,
+        /// Ignore pattern (forward slashes; trailing '/' = directories only)
+        pattern: String,
+        /// Scan read-only and show excluded items without saving the rule
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove an exclusion rule stored for the workspace
+    Remove {
+        /// Workspace ID, unique ID prefix, or name
+        workspace: String,
+        /// Stored ignore pattern to remove
+        pattern: String,
+    },
 }
 
 /// Arguments for `workspace add`.
@@ -158,28 +191,18 @@ pub struct WorkspaceAddArgs {
     pub content_hash: bool,
 }
 
-/// Observation commands (unavailable in this build).
+/// Observation commands.
 #[derive(Debug, Subcommand)]
 pub enum ObserveCommand {
-    /// Start observing a workspace [unavailable: planned for M2]
+    /// Start observing a workspace in the foreground (stop with Ctrl+C or `observe stop`)
     Start {
         /// Workspace ID, unique ID prefix, or name
         workspace: String,
     },
-    /// Show observation status [unavailable: planned for M2]
+    /// Show observer status (read-only)
     Status,
-    /// Stop observing [unavailable: planned for M2]
+    /// Stop a running observer cooperatively, or clear a stale lock
     Stop,
-}
-
-impl ObserveCommand {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Start { .. } => "observe start",
-            Self::Status => "observe status",
-            Self::Stop => "observe stop",
-        }
-    }
 }
 
 /// Arguments for `timeline` (unavailable in this build).

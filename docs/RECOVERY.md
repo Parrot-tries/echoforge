@@ -1,6 +1,6 @@
 # Recovery guide
 
-This guide covers the M0–M1 build plus `backup create` and `backup verify` (early M9 slice). Restore is still manual; no automatic restore command exists yet. Nothing here tells you to delete workspace files: ECHOFORGE never stores or edits anything inside enrolled workspaces.
+This guide covers the M0–M2 build plus `backup create` and `backup verify` (early M9 slice). Restore is still manual; no automatic restore command exists yet. Nothing here tells you to delete workspace files: ECHOFORGE never stores or edits anything inside enrolled workspaces.
 
 ## Where state lives
 
@@ -11,6 +11,8 @@ config.toml          typed configuration
 echoforge.db         SQLite database (enrollment records, schema)
 echoforge.db-wal     write-ahead log (present while open or after an unclean exit)
 echoforge.db-shm     shared-memory index for WAL
+.echoforge-observer.lock   observer lock (session ID, workspace ID, PID, start time)
+.echoforge-observer.stop   cooperative stop request (session ID, request time)
 ```
 
 ## Diagnose first
@@ -75,11 +77,29 @@ Normal commands refuse to run with `schema_out_of_date`; nothing is migrated sil
 echoforge init
 ```
 
-`init` keeps existing records. Destructive migrations are not present in v1; if a future release adds one it must require a backup and explicit confirmation first.
+`init` keeps existing records. An M1 store (data model version 1, one migration) is upgraded by `init` applying `0002_observation.sql` (data model version 2, two migrations). Destructive migrations are not present in v2; if a future release adds one it must require a backup and explicit confirmation first.
+
+### Observer is running, stopped, or left a stale lock
+
+Check the real state first (read-only):
+
+```bash
+echoforge observe status
+echoforge health
+```
+
+- `running`: a live process owns `.echoforge-observer.lock`. Stop it cooperatively with `echoforge observe stop` (writes `.echoforge-observer.stop` and waits up to 10 seconds for the lock to be released). If it does not stop, `observe stop` exits 4 with `observer_stop_timeout` and leaves the lock in place; check the process and try again.
+- `stale_lock`: the lock names a PID that is not running, or the lock file is unreadable. `observe start` refuses with `stale_observer_lock` and a hint. Run `echoforge observe stop` to remove the stale lock explicitly and mark any recorded running session failed. No process is running in this case.
+- `not_running` with a session recorded as running: `observe stop` clears that stale session record.
+- A running observer stops by itself within about half a second when its workspace is paused (`workspace pause`) or forgotten (`workspace forget --confirm`). The session records the stop reason (`workspace_paused`, `workspace_removed`, `stop_requested`, `interrupted`, `scope_not_consented`).
+- After a crash or unclean exit, run `observe stop` to clear the stale lock, then `observe start <workspace>` again. The startup reconciliation compares the indexed state with a fresh scan, records an `observer_restart` gap from the prior stop (or checkpoint) to now, and recovers it when the scan is complete. Changes made while the observer was not running are recorded with source `reconciliation`.
+- If a scan hits limits or inaccessible paths, it records a `scan_incomplete` gap and `reconcile_needed = 1`; deletions are not concluded from an incomplete scan. Add exclusions (preview with `workspace exclude add ... --dry-run`) or fix permissions, then restart or wait for the next periodic reconciliation.
+- Queue overflow or watcher errors record a `queue_overflow` gap with the dropped count and trigger reconciliation. `observe status` shows gaps, open gaps and the latest gap.
+- Do not delete the lock file by hand while a process may be running. `observe stop` is the supported recovery action.
 
 ### A workspace record points at a deleted or moved directory
 
-Enrolled paths are stored as strings; M1 does not scan them. For a moved project, forget the old enrollment and enroll the new path:
+Enrolled paths are stored as strings. `observe start` fails with `observer_io_error` if the directory is missing or not readable; a running observer stops with `workspace_removed` if the workspace record is forgotten. For a moved project, forget the old enrollment and enroll the new path:
 
 ```bash
 echoforge workspace forget "Old Name" --confirm   # deletes ECHOFORGE records only
@@ -145,5 +165,8 @@ Note that SQLite may keep deleted bytes in free pages/WAL until the file is remo
 - `forget` leaves a marker file in the synthetic workspace intact.
 - Backup create/verify: consistent snapshot with manifest, verify by database or manifest path, no sidecar files left by verify, default and `--output` destinations, temp-file cleanup, refusal to overwrite, missing database, missing/invalid manifest, edited manifest row counts, unsupported manifest version, size and SHA-256 mismatch, and original backup unchanged after failed checks.
 - Corrupt stored timestamps are reported as `corrupt_data` instead of panicking.
+- Observer lifecycle: live event recording and cooperative stop, pause stopping the observer, stale-lock reporting in status/health/doctor, refusal to start on a stale lock, explicit stale-lock cleanup with `observe stop`, restart-gap recovery, and no workspace file modification or deletion.
+- Exclusions: dry-run preview with rule attribution and no persistence, add/list/remove, duplicate and invalid pattern errors, and `.echoforgeignore` left unchanged.
+- Stored consent: metadata off stores no size/mtime; content hash opt-in stores only a streamed SHA-256; missing filesystem-event consent refuses observation.
 
 Fault injection for mid-write interruption, disk-full and permission failures is planned for M11 (WP-068).

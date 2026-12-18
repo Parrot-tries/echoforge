@@ -68,8 +68,8 @@ pub struct WorkspaceCounts {
     pub exclusion_rules: i64,
 }
 
-/// Observer status. Observation is not implemented in M1, and the report says
-/// so explicitly instead of pretending something is watching.
+/// Observer status as read from the lock file and session records.
+/// `running`, `not_running`, `stale_lock` or `unknown` (read error).
 #[derive(Debug, Clone, Serialize)]
 pub struct ObserverStatus {
     pub status: &'static str,
@@ -203,10 +203,16 @@ async fn workspace_counts(db: &Database) -> Result<WorkspaceCounts, StorageError
     })
 }
 
-fn observer_status() -> ObserverStatus {
-    ObserverStatus {
-        status: "not_available",
-        detail: "Observation is planned for M2; nothing is being observed.".to_string(),
+async fn observer_status(app: &App) -> ObserverStatus {
+    match crate::observer_ops::observer_status(app).await {
+        Ok(outcome) => ObserverStatus {
+            status: outcome.state,
+            detail: outcome.detail,
+        },
+        Err(err) => ObserverStatus {
+            status: "unknown",
+            detail: format!("could not read observer state: {err}"),
+        },
     }
 }
 
@@ -351,10 +357,15 @@ pub async fn run_health(app: &App) -> Result<HealthReport, AppError> {
         }
     };
 
-    checks.push(check_skipped(
-        "observer",
-        "No observer is running: observation is planned for M2.",
-    ));
+    let observer = observer_status(app).await;
+    match observer.status {
+        "stale_lock" => checks.push(check_warning(
+            "observer",
+            observer.detail.clone(),
+            "Run `echoforge observe stop` to clear the stale lock file.",
+        )),
+        _ => checks.push(check_ok("observer", observer.detail.clone())),
+    }
 
     let summary = summarize(&checks);
     let status = overall_status(&summary);
@@ -367,7 +378,7 @@ pub async fn run_health(app: &App) -> Result<HealthReport, AppError> {
         checks,
         summary,
         workspaces,
-        observer: observer_status(),
+        observer,
     })
 }
 
@@ -479,10 +490,32 @@ pub async fn run_doctor(flag: Option<&Path>) -> Result<DoctorReport, AppError> {
         }
     }
 
-    checks.push(check_skipped(
-        "observer",
-        "Observation is not available in this build (planned for M2); no observer is running.",
-    ));
+    match crate::observer_ops::inspect_lock(dir) {
+        crate::observer_ops::LockState::Running(lock) => checks.push(check_ok(
+            "observer",
+            format!(
+                "observer is running (pid {}, session {}, workspace {})",
+                lock.pid, lock.session_id, lock.workspace_id
+            ),
+        )),
+        crate::observer_ops::LockState::Stale(lock) => checks.push(check_warning(
+            "observer",
+            format!(
+                "stale observer lock from pid {} (session {}); the process is not running",
+                lock.pid, lock.session_id
+            ),
+            "Run `echoforge observe stop` to clear the stale lock file.",
+        )),
+        crate::observer_ops::LockState::Unreadable(reason) => checks.push(check_warning(
+            "observer",
+            format!("observer lock file is unreadable: {reason}"),
+            "Run `echoforge observe stop` to clear the observer lock file.",
+        )),
+        crate::observer_ops::LockState::NotRunning => checks.push(check_ok(
+            "observer",
+            "no observer is running and no observer lock is present",
+        )),
+    }
 
     let summary = summarize(&checks);
     let status = overall_status(&summary);

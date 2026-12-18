@@ -32,6 +32,9 @@ pub enum StorageError {
         existing_name: String,
     },
 
+    #[error("an exclusion rule with pattern '{pattern}' already exists for this workspace")]
+    DuplicateExcludeRule { pattern: String },
+
     #[error("stored data is invalid for column '{column}': {value}")]
     CorruptData { column: &'static str, value: String },
 

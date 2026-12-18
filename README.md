@@ -6,7 +6,7 @@ _Observe. Understand. Travel._
 
 ECHOFORGE is a local-first Rust application that records explicitly authorized workspace metadata and filesystem events, then makes that history searchable, comparable and explainable. It is a workspace history and environment-change explanation engine. It is **not** a system monitor, backup utility, task manager, antivirus or cloud analytics platform.
 
-> **Status: pre-release (M0 and M1 complete; backup create/verify implemented early from M9).** The working build has `init`, explicit workspace enrollment controls (add, list, show, pause, resume, forget), `config show`, `health`, `doctor`, `backup create` and `backup verify`. Observation, timeline, snapshots, drift, graph, search and the TUI are clearly marked unavailable in the CLI and do nothing. See [BUILD_STATUS.md](BUILD_STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md). No production release is claimed.
+> **Status: pre-release (M0, M1 and M2 complete; `backup create` / `backup verify` implemented early from M9).** The working build has `init`, explicit workspace enrollment controls (add, list, show, pause, resume, forget), exclusion rules with dry-run, the filesystem observer (`observe start`, `status`, `stop`), `config show`, `health`, `doctor`, `backup create` and `backup verify`. Timeline, snapshots, drift, graph, search and the TUI are clearly marked unavailable in the CLI and do nothing. See [BUILD_STATUS.md](BUILD_STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md). No production release is claimed.
 
 ## Try it
 
@@ -15,9 +15,10 @@ cd echoforge
 cargo build --release
 target/release/echoforge init
 target/release/echoforge workspace add ./examples/synthetic-workspace --name "Synthetic Demo" --consent
-target/release/echoforge workspace list
+target/release/echoforge workspace exclude add "Synthetic Demo" "*.tmp" --dry-run
+target/release/echoforge workspace exclude add "Synthetic Demo" "*.tmp"
+target/release/echoforge observe start "Synthetic Demo"        # foreground; Ctrl+C or another terminal: observe stop
 target/release/echoforge health
-target/release/echoforge doctor
 target/release/echoforge backup create --output ./synthetic-backup.db
 target/release/echoforge backup verify ./synthetic-backup.db
 ```
@@ -30,11 +31,12 @@ On Windows the binary is `target\release\echoforge.exe`. Use `--json` on any com
 
 - **Explicit opt-in for every root.** `workspace add` refuses to run without `--consent`.
 - **Safe defaults.** Enrollment records the workspace path, display name, consent timestamp and observation scope. No file contents are read. Content hashing is a separate opt-in (`--content-hash`) and off by default.
+- **Consent scope is enforced while running.** `observe start` refuses a paused workspace or a stored scope without filesystem events. With metadata consent off, size and modification time stay null. With content hashing off, ECHOFORGE never reads file content; with it on, it streams SHA-256 fingerprints and never stores content.
 - **No surveillance.** No keylogging, screenshots, clipboard capture, browser history, credential or token collection, private-key collection, or wholesale environment-variable capture.
 - **Local only.** No telemetry and no network code. Any future network capability must be opt-in and disabled by default.
-- **Full control.** Pause, resume, forget. `workspace forget --confirm` deletes only ECHOFORGE's records; it never touches files inside the workspace.
+- **Full control.** Pause, resume, forget. A running observer stops within about half a second when its workspace is paused or removed. `workspace forget --confirm` deletes only ECHOFORGE's records; it never touches files inside the workspace.
 - **Dangerous roots refused.** Filesystem roots, the home directory and its parents, network shares, and (on Windows) removable or non-fixed drives are rejected.
-- **Honest about gaps.** ECHOFORGE cannot reconstruct states it never observed, and it says so.
+- **Honest about gaps.** ECHOFORGE cannot reconstruct states it never observed. Queue overflow, restarts and incomplete scans are recorded as gaps; dropped hints trigger reconciliation; an incomplete scan never concludes deletions.
 
 Read [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) before enrolling anything.
 
@@ -42,34 +44,41 @@ Read [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/THREAT_MODEL.md](docs/THREAT_M
 
 | Command | Status | Notes |
 | --- | --- | --- |
-| `echoforge init` | Available | Creates or verifies the data directory, typed `config.toml`, SQLite database and schema. Idempotent. |
+| `echoforge init` | Available | Creates or verifies the data directory, typed `config.toml`, SQLite database and schema. Idempotent; applies forward migrations (`0001`, `0002`). |
 | `echoforge config show` | Available | Effective values and the source of every setting (`flag`, `env`, `config_file`, `default`). |
 | `echoforge workspace add <path> --name <name> --consent [--content-hash]` | Available | Validated, explicit enrollment. Refuses unsafe roots; rejects duplicate path or name. |
 | `echoforge workspace list` / `show` | Available | Workspaces can be referenced by full ID, unique ID prefix or name. |
-| `echoforge workspace pause` / `resume` | Available | Guarded lifecycle transitions; history is kept. |
-| `echoforge workspace forget <id> --confirm` | Available | Removes ECHOFORGE records only; workspace files are never touched. |
-| `echoforge health` | Available | Fast read-only checks; separates warnings from failures; states that no observer is running. |
+| `echoforge workspace pause` / `resume` | Available | Guarded lifecycle transitions; history is kept. Pausing a running workspace stops its observer. |
+| `echoforge workspace forget <id> --confirm` | Available | Removes ECHOFORGE records only (observation rows cascade); workspace files are never touched. |
+| `echoforge workspace exclude list <workspace>` | Available | Lists stored rules, read-only `.echoforgeignore` rules, built-in directory rules and internal exclusions, with warnings. |
+| `echoforge workspace exclude add <workspace> <pattern> [--dry-run]` | Available | `--dry-run` scans read-only with metadata and hashing off, shows excluded items with the deciding rule, and saves nothing. Apply validates and stores the rule. |
+| `echoforge workspace exclude remove <workspace> <pattern>` | Available | Removes one stored workspace rule (missing rule exits 3). |
+| `echoforge observe start <workspace>` | Available | Foreground observer: platform-neutral collector behind `notify`, bounded queue, normalization, dedup, reconciliation checkpoints, gaps, lock and cooperative stop. Stops on Ctrl+C, `observe stop`, workspace pause or removal. |
+| `echoforge observe status` | Available | Read-only: `running`, `not_running` or `stale_lock`, lock/session details and observation counts/checkpoint/latest gap. |
+| `echoforge observe stop` | Available | Cooperative stop of a running observer, or explicit cleanup of a stale lock or stale running session. |
+| `echoforge health` | Available | Fast read-only checks; separates warnings from failures; reports real observer state (`running`/`not_running`/`stale_lock`). |
 | `echoforge doctor` | Available | Detailed diagnostics with remediation hints; still works when the config or database is broken. |
-| `echoforge backup create [--output <path>]` | Available | Consistent SQLite snapshot (`VACUUM INTO`) plus a JSON manifest; verified before publishing; atomic writes; never overwrites. |
+| `echoforge backup create [--output <path>]` | Available | Consistent SQLite snapshot (`VACUUM INTO`) plus a JSON manifest; verified before publishing; atomic writes; never overwrites. Data model version 2. |
 | `echoforge backup verify <path>` | Available | Read-only check of the manifest, SHA-256, file size, integrity check, foreign keys, schema version and row counts. Detects tampering or missing files. |
-| `observe`, `timeline`, `snapshot`, `drift`, `graph`, `search`, `tui` | **Unavailable** | Listed in `--help` with `[unavailable: planned for ...]`. Exit code 6, clear message, no side effects. |
+| `timeline`, `snapshot`, `drift`, `graph`, `search`, `tui` | **Unavailable** | Listed in `--help` with `[unavailable: planned for ...]`. Exit code 6, clear message, no side effects. |
 
 Full flags, examples, JSON schema and exit codes: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 
 ## Architecture at a glance
 
 ```
-echoforge (CLI, clap)  ──►  echoforge-app  ──►  echoforge-storage (SQLx + SQLite)
-                                  │
-                                  └──────────►  echoforge-core (domain, invariants, typed errors)
+echoforge-cli (clap) ──► echoforge-app ──► echoforge-storage (SQLx + SQLite)
+                              │       └──► echoforge-core (domain, invariants, typed errors)
+                              └──────────► echoforge-observer (collector, ignore rules, scan/reconcile, lock, dedup)
 ```
 
 - **echoforge-core** — identifiers, UTC timestamps, workspace path identity, enrollment safety rules, consent scope, typed config, errors. No I/O beyond path canonicalisation.
-- **echoforge-storage** — SQLite with SQLx, embedded migrations, WAL + `synchronous=FULL`, foreign keys, explicit transactions, repository for workspaces, read-only open and `VACUUM INTO` snapshot support for backups.
-- **echoforge-app** — orchestration: init, enrollment, lifecycle, config view, health, doctor, and backup create/verify (manifest, streaming SHA-256, atomic publish). Returns typed data; no printing.
+- **echoforge-storage** — SQLite with SQLx, embedded migrations (`0001_initial.sql`, `0002_observation.sql`), WAL + `synchronous=FULL`, foreign keys, explicit transactions, repositories for workspaces, observation state/events/checkpoints/gaps/sessions and exclusion rules, read-only open and `VACUUM INTO` snapshot support.
+- **echoforge-observer** — platform-neutral collector trait with a `notify` watcher and deterministic memory collector, bounded non-blocking queue with drop counts, ignore rules with attribution and bounded `.echoforgeignore` reader, event normalization/dedup, bounded workspace scanning with symlink/escape protection and consent-gated metadata/hash capture, reconciliation diffing, lock and stop control files, process liveness check.
+- **echoforge-app** — orchestration: init, enrollment, lifecycle, exclusions/dry-run, observer session loop and lifecycle, config view, health, doctor, and backup create/verify. Returns typed data; no printing.
 - **echoforge-cli** — Clap command tree, human rendering, versioned JSON envelope (`schema_version: 1`), stable exit codes.
 
-Detailed design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATA_MODEL.md](docs/DATA_MODEL.md), [docs/adr/](docs/adr/).
+Detailed design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATA_MODEL.md](docs/DATA_MODEL.md), [docs/adr/](docs/adr/) (see ADR-0006 for the observer and reconciliation design).
 
 ## Development checks
 
@@ -80,7 +89,7 @@ cargo test --workspace
 cargo build --workspace
 ```
 
-CI (`.github/workflows/ci.yml`) runs these on Ubuntu, Windows and macOS. Locally, M0–M1 and backup create/verify were verified on Windows only; see [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md).
+CI (`.github/workflows/ci.yml`) runs these on Ubuntu, Windows and macOS. Locally, M0–M2 and backup create/verify were verified on Windows only; see [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md).
 
 ## Documentation
 

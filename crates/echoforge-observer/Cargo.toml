@@ -1,0 +1,25 @@
+[package]
+name = "echoforge-observer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Platform-neutral filesystem collector, ignore rules and reconciliation for ECHOFORGE"
+
+[dependencies]
+echoforge-core = { path = "../echoforge-core" }
+notify = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }

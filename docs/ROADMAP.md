@@ -8,8 +8,8 @@ This roadmap separates the MVP, a stable release and later ideas. Current status
 | --- | --- | --- |
 | M0 | Repository inspection, ADRs, Rust workspace, CI | Complete locally (fmt/clippy/tests/release build pass on Windows; CI workflow ready, see BUILD_STATUS.md) |
 | M1 | Core domain, SQLite storage, typed config, `init`, workspace enrollment and controls | Complete locally (all tests pass; CLI demo verified on synthetic workspace) |
-| M2 | Filesystem observer with `notify` behind a collector interface, bounded queue, ignore rules with dry-run and rule attribution, reconciliation | Planned |
-| M3 | Event normalization, dedup, ordering aids, timeline storage and indexed pagination/filters | Planned |
+| M2 | Filesystem observer with `notify` behind a collector interface, bounded queue, ignore rules with dry-run and rule attribution, reconciliation | Complete locally (all tests pass; live observer, pause stop, stale lock and restart-gap flows verified on Windows; see BUILD_STATUS.md) |
+| M3 | Timeline storage, ordering, pagination, filters and JSON (event normalization and dedup delivered in M2) | Planned |
 | M4 | Immutable snapshot records, best-effort capture with explicit completeness and errors | Planned |
 | M5 | Snapshot comparison distinguishing added/removed/metadata-changed/content-changed and unknown/unobserved | Planned |
 | M6 | Allowlisted environment fingerprints (tool versions, declared dependencies, nominated config metadata, redaction) | Planned |

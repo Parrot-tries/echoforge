@@ -275,7 +275,7 @@ mod tests {
 
         assert_eq!(db.pragma_foreign_keys().await.unwrap(), 1);
         assert_eq!(db.pragma_journal_mode().await.unwrap(), "wal");
-        assert_eq!(db.data_model_version().await.unwrap(), "1");
+        assert_eq!(db.data_model_version().await.unwrap(), "2");
         assert_eq!(
             db.applied_migration_count().await.unwrap() as usize,
             Database::available_migration_count()
@@ -303,7 +303,7 @@ mod tests {
         db.close().await;
 
         let db = Database::open_and_migrate(&db_path).await.unwrap();
-        assert_eq!(db.data_model_version().await.unwrap(), "1");
+        assert_eq!(db.data_model_version().await.unwrap(), "2");
         db.close().await;
     }
 
@@ -331,7 +331,7 @@ mod tests {
         assert!(backup_path.is_file());
 
         let backup = Database::open_read_only(&backup_path).await.unwrap();
-        assert_eq!(backup.data_model_version().await.unwrap(), "1");
+        assert_eq!(backup.data_model_version().await.unwrap(), "2");
         assert_eq!(
             backup.applied_migration_count().await.unwrap() as usize,
             Database::available_migration_count()

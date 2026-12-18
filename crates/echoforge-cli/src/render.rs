@@ -7,7 +7,9 @@
 use echoforge_app::backup::{BackupCreateOutcome, BackupManifest, BackupVerifyOutcome};
 use echoforge_app::config_view::{value_text, ConfigEntry};
 use echoforge_app::diagnostics::{Check, CheckStatus, DoctorReport, HealthReport};
+use echoforge_app::exclude_ops::{ExcludeAddOutcome, ExcludeListOutcome, ExcludeRemoveOutcome};
 use echoforge_app::init::InitOutcome;
+use echoforge_app::observer_ops::{ObserverRunOutcome, ObserverStatusOutcome, StopOutcome};
 use echoforge_core::Workspace;
 use echoforge_storage::ForgetOutcome;
 use std::collections::BTreeMap;
@@ -242,6 +244,241 @@ pub fn doctor(report: &DoctorReport) -> String {
         report.summary.ok, report.summary.warning, report.summary.failure, report.summary.skipped
     ));
     out
+}
+
+/// Render `observe status`.
+pub fn observe_status(outcome: &ObserverStatusOutcome) -> String {
+    let mut out = format!(
+        "Observer: {}\n\n  Detail : {}\n",
+        outcome.state, outcome.detail
+    );
+    if let Some(lock) = &outcome.lock {
+        out.push_str(&format!(
+            "  Lock   : pid {} (process alive: {}), session {}, workspace {}\n",
+            lock.pid, lock.process_alive, lock.session_id, lock.workspace_id
+        ));
+    }
+    if let Some(session) = &outcome.session {
+        out.push_str(&format!(
+            "\n  Session          : {} ({})\n  Started          : {}\n  Heartbeat        : {}\n  Stopped          : {}\n  Stop reason      : {}\n  Events recorded  : {}\n  Duplicates       : {}\n  Excluded events  : {}\n  Dropped hints    : {}\n  Reconciliations   : {}\n",
+            session.session_id,
+            session.status,
+            session.started_at.display_local_with_utc(),
+            session.heartbeat_at.display_local_with_utc(),
+            session
+                .stopped_at
+                .map(|value| value.display_local_with_utc())
+                .unwrap_or_else(|| "-".to_string()),
+            session.stop_reason.as_deref().unwrap_or("-"),
+            session.events_recorded,
+            session.duplicates_suppressed,
+            session.excluded_events,
+            session.dropped_notifications,
+            session.reconcile_count,
+        ));
+    }
+    if let Some(observation) = &outcome.observation {
+        out.push_str(&format!(
+            "\n  Workspace        : {} ({})\n  Indexed entries  : {}\n  Events           : {}\n  Gaps             : {} ({} open)\n",
+            observation.workspace_name.as_deref().unwrap_or("unknown"),
+            observation.workspace_id,
+            observation.indexed_entries,
+            observation.events,
+            observation.gaps,
+            observation.open_gaps,
+        ));
+        if let Some(checkpoint) = &observation.checkpoint {
+            out.push_str(&format!(
+                "  Last checkpoint  : {} (complete: {}, needed: {})\n",
+                checkpoint.last_reconcile_reason,
+                checkpoint.last_reconcile_complete,
+                checkpoint.reconcile_needed
+            ));
+        }
+        if let Some(gap) = &observation.latest_gap {
+            out.push_str(&format!(
+                "  Latest gap       : {} (dropped {}, recovered: {})\n",
+                gap.reason, gap.dropped_count, gap.recovered_by_reconciliation
+            ));
+        }
+    }
+    out
+}
+
+/// Render `observe start` when the foreground session has ended.
+pub fn observe_start(outcome: &ObserverRunOutcome) -> String {
+    format!(
+        "Observer stopped.\n\n  \
+         Session           : {}\n  \
+         Workspace         : {} ({})\n  \
+         Stop reason       : {}\n  \
+         Started (UTC)     : {}\n  \
+         Stopped           : {}\n  \
+         Events recorded   : {}\n  \
+         Duplicates        : {}\n  \
+         Excluded events   : {}\n  \
+         Dropped hints     : {}\n  \
+         Reconciliations    : {}\n  \
+         Indexed entries   : {}\n  \
+         Gaps recorded     : {}\n\n\
+         ECHOFORGE read the workspace only. It did not modify or delete workspace files.\n",
+        outcome.session_id,
+        outcome.workspace_name,
+        outcome.workspace_id,
+        outcome.stop_reason,
+        outcome.started_at.display_local_with_utc(),
+        outcome.stopped_at.display_local_with_utc(),
+        outcome.events_recorded,
+        outcome.duplicates_suppressed,
+        outcome.excluded_events,
+        outcome.dropped_notifications,
+        outcome.reconcile_count,
+        outcome.indexed_entries,
+        outcome.gaps,
+    )
+}
+
+/// Render `observe stop`.
+pub fn observe_stop(outcome: &StopOutcome) -> String {
+    let headline = if outcome.stopped {
+        "Observer stopped."
+    } else if outcome.stale_lock_removed {
+        "Stale observer lock removed."
+    } else {
+        "No observer was running."
+    };
+    format!(
+        "{headline}\n\n  Detail : {}\n  Session: {}\n  Status : {}\n",
+        outcome.detail,
+        outcome.session_id.as_deref().unwrap_or("-"),
+        outcome.final_status.as_deref().unwrap_or("-"),
+    )
+}
+
+/// Render `workspace exclude list`.
+pub fn exclude_list(outcome: &ExcludeListOutcome) -> String {
+    let mut out = format!(
+        "Exclusions for workspace {} ({})\n\nWorkspace rules:\n",
+        outcome.workspace_name, outcome.workspace_id
+    );
+    if outcome.workspace_rules.is_empty() {
+        out.push_str("  (none)\n");
+    } else {
+        let rows: Vec<Vec<String>> = outcome
+            .workspace_rules
+            .iter()
+            .map(|rule| {
+                vec![
+                    rule.pattern.clone(),
+                    rule.created_at.display_local_with_utc(),
+                ]
+            })
+            .collect();
+        out.push_str(&render_table(&["PATTERN", "CREATED"], &rows));
+    }
+    out.push_str(&format!(
+        "\n.echoforgeignore (read-only): {} file, {} rule(s), truncated: {}\n",
+        if outcome.ignore_file.exists {
+            "found\n  \""
+        } else {
+            "no"
+        },
+        outcome.ignore_file.rules.len(),
+        outcome.ignore_file.truncated
+    ));
+    for rule in &outcome.ignore_file.rules {
+        out.push_str(&format!("  {rule}\n"));
+    }
+    out.push_str(&format!(
+        "\nBuilt-in generated-directory rules: {}\n",
+        if outcome.builtin_excludes_enabled {
+            "enabled"
+        } else {
+            "disabled"
+        }
+    ));
+    if !outcome.builtin_rules.is_empty() {
+        out.push_str(&format!("  {}\n", outcome.builtin_rules.join(", ")));
+    }
+    out.push_str(&format!(
+        "\nInternal exclusions: {}\n",
+        outcome.internal_exclusions.join(", ")
+    ));
+    if !outcome.warnings.is_empty() {
+        out.push_str("\nWarnings:\n");
+        for warning in &outcome.warnings {
+            out.push_str(&format!("  - {warning}\n"));
+        }
+    }
+    out
+}
+
+/// Render `workspace exclude add` (including dry-run previews).
+pub fn exclude_add(outcome: &ExcludeAddOutcome) -> String {
+    if let Some(preview) = &outcome.preview {
+        let mut out = format!(
+            "Dry run for pattern '{}' on workspace {} ({}).\nNo rule was saved; nothing was changed.\n\n",
+            outcome.pattern, outcome.workspace_name, outcome.workspace_id
+        );
+        out.push_str(&format!(
+            "Scanned entries : {}\nExcluded items  : {} (listed: {})\nScan complete   : {}\nInaccessible    : {}\nLarge files not hashed: {}\n",
+            preview.scanned_entries,
+            preview.would_exclude_total,
+            preview.would_exclude.len(),
+            preview.scan_complete,
+            preview.inaccessible_count,
+            preview.hash_skipped_large
+        ));
+        if let Some(limit) = &preview.limit_hit {
+            out.push_str(&format!("Scan limit hit  : {limit}\n"));
+        }
+        if preview.would_exclude.is_empty() {
+            out.push_str("\nNo items would be excluded.\n");
+        } else {
+            out.push_str("\nExcluded items:\n");
+            let rows: Vec<Vec<String>> = preview
+                .would_exclude
+                .iter()
+                .map(|item| {
+                    vec![
+                        item.relative_path.clone(),
+                        format!("{:?}", item.entry_type).to_lowercase(),
+                        format!(
+                            "{} rule '{}'",
+                            item.excluded_by.source.as_str(),
+                            item.excluded_by.pattern
+                        ),
+                    ]
+                })
+                .collect();
+            out.push_str(&render_table(&["PATH", "TYPE", "EXCLUDED BY"], &rows));
+            if preview.excluded_list_truncated {
+                out.push_str("  (list truncated; total count is shown above)\n");
+            }
+        }
+        if !preview.warnings.is_empty() {
+            out.push_str("\nWarnings:\n");
+            for warning in &preview.warnings {
+                out.push_str(&format!("  - {warning}\n"));
+            }
+        }
+        return out;
+    }
+    format!(
+        "Exclusion rule added.\n\n  Workspace : {} ({})\n  Pattern   : {}\n  Saved     : {}\n\nThe runner reloads exclusion rules while observing; the next reconciliation prunes newly excluded paths from the index without recording deletions.\n",
+        outcome.workspace_name,
+        outcome.workspace_id,
+        outcome.pattern,
+        outcome.persisted
+    )
+}
+
+/// Render `workspace exclude remove`.
+pub fn exclude_remove(outcome: &ExcludeRemoveOutcome) -> String {
+    format!(
+        "Exclusion rule removed.\n\n  Workspace : {} ({})\n  Pattern   : {}\n  Removed   : {}\n",
+        outcome.workspace_name, outcome.workspace_id, outcome.pattern, outcome.removed
+    )
 }
 
 /// Render the result of `backup create`.
