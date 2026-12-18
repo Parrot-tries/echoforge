@@ -593,6 +593,278 @@ fn config_show_reports_values_and_sources() {
 }
 
 #[test]
+fn backup_create_and_verify_with_manifest() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    init_store(&home);
+    let project = make_workspace_dir(temp.path(), "backup-workspace");
+    let args = add_args(&project, "Backup Alpha", &["--consent"]);
+    let (code, value) = json_with_home(&home, &refs(&args));
+    assert_eq!(code, 0, "{value}");
+
+    // backup create requires an initialized store and does not create one.
+    let missing = temp.path().join("not-initialized");
+    let (code, value) = json_with_home(&missing, &["backup", "create"]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["code"], "not_initialized");
+    assert!(!missing.exists());
+
+    // Help no longer marks backup as unavailable.
+    let output = run_with_home(&home, &["backup", "--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(!help.contains("unavailable"), "{help}");
+    assert!(help.contains("create") && help.contains("verify"), "{help}");
+    let output = run_with_home(&home, &["backup", "create", "--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("--output"), "{help}");
+    assert!(!help.contains("unavailable"), "{help}");
+
+    // Default destination: inside <data-dir>/backups.
+    let (code, value) = json_with_home(&home, &["backup", "create"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["command"], "backup.create");
+    let default_backup = &value["data"]["backup"];
+    let default_db = PathBuf::from(default_backup["database_path"].as_str().unwrap());
+    let default_manifest = PathBuf::from(default_backup["manifest_path"].as_str().unwrap());
+    assert!(
+        default_db.starts_with(home.join("backups")),
+        "{}",
+        default_db.display()
+    );
+    assert_eq!(
+        default_db.extension().and_then(|ext| ext.to_str()),
+        Some("db")
+    );
+    assert_eq!(
+        default_manifest,
+        PathBuf::from(format!("{}.manifest.json", default_db.display()))
+    );
+    assert!(default_db.is_file());
+    assert!(default_manifest.is_file());
+
+    let manifest = &default_backup["manifest"];
+    assert_eq!(manifest["schema_version"], 1);
+    assert_eq!(manifest["echoforge_version"], "0.1.0");
+    assert_eq!(manifest["data_model_version"], "1");
+    let created_at = manifest["created_at"].as_str().unwrap();
+    assert!(created_at.ends_with('Z'), "{created_at}");
+    let integrity = &manifest["integrity"];
+    let sha256 = integrity["sha256"].as_str().unwrap();
+    assert_eq!(sha256.len(), 64, "{sha256}");
+    assert!(
+        sha256
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || ch.is_ascii_lowercase() && ch.is_ascii_hexdigit()),
+        "{sha256}"
+    );
+    assert!(integrity["size_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(
+        integrity["size_bytes"].as_u64().unwrap(),
+        fs::metadata(&default_db).unwrap().len()
+    );
+    assert_eq!(integrity["integrity_check"], "ok");
+    assert_eq!(integrity["foreign_key_violations"], 0);
+    assert_eq!(integrity["migrations_applied"], 1);
+    assert_eq!(integrity["row_counts"]["workspaces"], 1);
+    assert_eq!(integrity["row_counts"]["workspace_excludes"], 0);
+    assert_eq!(integrity["row_counts"]["meta"], 1);
+    assert_eq!(integrity["row_counts"]["_sqlx_migrations"], 1);
+
+    // The manifest on disk is exactly what the command reported.
+    let on_disk: Value =
+        serde_json::from_str(&fs::read_to_string(&default_manifest).unwrap()).unwrap();
+    assert_eq!(&on_disk, manifest);
+    // Only the two final files exist: no temporary files were left behind.
+    assert_eq!(fs::read_dir(home.join("backups")).unwrap().count(), 2);
+
+    // Verify by database path and by manifest path; files are not modified.
+    let db_text = default_db.to_string_lossy().into_owned();
+    let manifest_text = default_manifest.to_string_lossy().into_owned();
+    let db_bytes_before = fs::read(&default_db).unwrap();
+    let (code, value) = json_with_home(&home, &["backup", "verify", &db_text]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["command"], "backup.verify");
+    let verified = &value["data"]["backup"];
+    assert_eq!(verified["verified"], true);
+    assert_eq!(verified["database_path"], default_backup["database_path"]);
+    assert_eq!(verified["manifest_path"], default_backup["manifest_path"]);
+    assert_eq!(verified["manifest"], default_backup["manifest"]);
+
+    let (code, value) = json_with_home(&home, &["backup", "verify", &manifest_text]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["backup"]["verified"], true);
+    assert_eq!(
+        value["data"]["backup"]["database_path"],
+        default_backup["database_path"]
+    );
+    assert_eq!(fs::read(&default_db).unwrap(), db_bytes_before);
+    assert!(!PathBuf::from(format!("{}-wal", default_db.display())).exists());
+    assert!(!PathBuf::from(format!("{}-shm", default_db.display())).exists());
+    assert_eq!(fs::read_dir(home.join("backups")).unwrap().count(), 2);
+
+    // Human verify output.
+    let output = run_with_home(&home, &["backup", "verify", &db_text]);
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Backup verified: OK"), "{stdout}");
+    assert!(stdout.contains("SHA-256"), "{stdout}");
+    assert!(stdout.contains("workspaces=1"), "{stdout}");
+
+    // Explicit --output creates missing parent directories and never overwrites.
+    let custom_db = temp.path().join("exports").join("snapshot.db");
+    let custom_text = custom_db.to_string_lossy().into_owned();
+    let (code, value) = json_with_home(&home, &["backup", "create", "--output", &custom_text]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["backup"]["database_path"], custom_text);
+    assert!(custom_db.is_file());
+    assert!(PathBuf::from(format!("{}.manifest.json", custom_db.display())).is_file());
+    assert_eq!(
+        fs::read_dir(custom_db.parent().unwrap()).unwrap().count(),
+        2
+    );
+
+    let before = fs::read(&custom_db).unwrap();
+    let (code, value) = json_with_home(&home, &["backup", "create", "--output", &custom_text]);
+    assert_eq!(code, 4, "{value}");
+    assert_eq!(value["error"]["code"], "backup_destination_exists");
+    assert!(value["error"]["hint"]
+        .as_str()
+        .unwrap()
+        .contains("never overwritten"));
+    assert_eq!(fs::read(&custom_db).unwrap(), before);
+    let (code, value) = json_with_home(&home, &["backup", "verify", &custom_text]);
+    assert_eq!(code, 0, "{value}");
+
+    // Human create output.
+    let output = run_with_home(&home, &["backup", "create"]);
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Backup created and verified."), "{stdout}");
+    assert!(stdout.contains("SHA-256"), "{stdout}");
+}
+
+#[test]
+fn backup_verify_detects_tampering_and_missing_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("store");
+    init_store(&home);
+    let source_db = temp.path().join("source-backup.db");
+    let source_text = source_db.to_string_lossy().into_owned();
+    let (code, value) = json_with_home(&home, &["backup", "create", "--output", &source_text]);
+    assert_eq!(code, 0, "{value}");
+    let source_manifest = PathBuf::from(format!("{}.manifest.json", source_db.display()));
+
+    // Missing database file.
+    let missing = temp.path().join("missing.db");
+    let missing_text = missing.to_string_lossy().into_owned();
+    let (code, value) = json_with_home(&home, &["backup", "verify", &missing_text]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["code"], "backup_not_found");
+    assert!(value["error"]["hint"].as_str().unwrap().contains(".db"));
+
+    // A SQLite file with no manifest is not accepted as a verified backup.
+    let no_manifest = temp.path().join("plain.db");
+    fs::copy(&source_db, &no_manifest).unwrap();
+    let (code, value) =
+        json_with_home(&home, &["backup", "verify", &no_manifest.to_string_lossy()]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["code"], "backup_verification_failed");
+    let message = value["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("manifest") && message.contains("not found"),
+        "{message}"
+    );
+
+    // Tamper 1: append one byte to a copy of the database.
+    let tampered_db = temp.path().join("tampered.db");
+    fs::copy(&source_db, &tampered_db).unwrap();
+    fs::copy(
+        &source_manifest,
+        PathBuf::from(format!("{}.manifest.json", tampered_db.display())),
+    )
+    .unwrap();
+    let mut bytes = fs::read(&tampered_db).unwrap();
+    bytes.push(0);
+    fs::write(&tampered_db, bytes).unwrap();
+    let (code, value) =
+        json_with_home(&home, &["backup", "verify", &tampered_db.to_string_lossy()]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["code"], "backup_verification_failed");
+    let message = value["error"]["message"].as_str().unwrap();
+    assert!(message.contains("size mismatch"), "{message}");
+    assert!(message.contains("sha256 mismatch"), "{message}");
+
+    // Tamper 2: edit only the manifest row counts; the database is untouched.
+    let edited_db = temp.path().join("manifest-edited.db");
+    fs::copy(&source_db, &edited_db).unwrap();
+    let edited_manifest = PathBuf::from(format!("{}.manifest.json", edited_db.display()));
+    let mut manifest_json: Value =
+        serde_json::from_str(&fs::read_to_string(&source_manifest).unwrap()).unwrap();
+    manifest_json["integrity"]["row_counts"]["workspaces"] = serde_json::json!(999);
+    fs::write(
+        &edited_manifest,
+        serde_json::to_string_pretty(&manifest_json).unwrap(),
+    )
+    .unwrap();
+    let (code, value) = json_with_home(&home, &["backup", "verify", &edited_db.to_string_lossy()]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["code"], "backup_verification_failed");
+    let message = value["error"]["message"].as_str().unwrap();
+    assert!(message.contains("row counts mismatch"), "{message}");
+    assert!(message.contains("workspaces=999"), "{message}");
+
+    // Tamper 3: invalid manifest JSON.
+    let bad_manifest_db = temp.path().join("bad-manifest.db");
+    fs::copy(&source_db, &bad_manifest_db).unwrap();
+    let bad_manifest = PathBuf::from(format!("{}.manifest.json", bad_manifest_db.display()));
+    fs::write(&bad_manifest, "{ not json").unwrap();
+    let (code, value) = json_with_home(
+        &home,
+        &["backup", "verify", &bad_manifest_db.to_string_lossy()],
+    );
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["code"], "backup_verification_failed");
+    let message = value["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("manifest") && message.contains("not valid"),
+        "{message}"
+    );
+
+    // Tamper 4: unsupported manifest schema version.
+    let future_db = temp.path().join("future-manifest.db");
+    fs::copy(&source_db, &future_db).unwrap();
+    let future_manifest = PathBuf::from(format!("{}.manifest.json", future_db.display()));
+    let mut future_json: Value =
+        serde_json::from_str(&fs::read_to_string(&source_manifest).unwrap()).unwrap();
+    future_json["schema_version"] = serde_json::json!(2);
+    fs::write(
+        &future_manifest,
+        serde_json::to_string(&future_json).unwrap(),
+    )
+    .unwrap();
+    let (code, value) = json_with_home(&home, &["backup", "verify", &future_db.to_string_lossy()]);
+    assert_eq!(code, 1, "{value}");
+    assert!(value["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("unsupported manifest schema version"));
+
+    // The original backup still verifies and was not modified by failed checks.
+    let (code, value) = json_with_home(&home, &["backup", "verify", &source_text]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["data"]["backup"]["verified"], true);
+
+    // Human failure output goes to stderr with a hint.
+    let output = run_with_home(&home, &["backup", "verify", &tampered_db.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("backup verification failed"), "{stderr}");
+    assert!(stderr.contains("hint:"), "{stderr}");
+}
+
+#[test]
 fn unavailable_commands_are_honest_and_change_nothing() {
     let temp = tempfile::tempdir().unwrap();
     let missing_home = temp.path().join("not-created");
@@ -616,8 +888,6 @@ fn unavailable_commands_are_honest_and_change_nothing() {
             "10",
         ],
         &["search", "keyboard", "--limit", "10"],
-        &["backup", "create"],
-        &["backup", "verify", "some/backup/path"],
         &["tui"],
     ];
 

@@ -69,6 +69,16 @@ Unique constraint: `(workspace_id, pattern)`. Index: `idx_workspace_excludes_wor
 - Never edit an applied migration. Add a new numbered migration and a forward migration test. Destructive migrations must require a backup and explicit confirmation before they are added (WP-038); none exist in v1.
 - SQLx records checksums in `_sqlx_migrations` and refuses modified applied migrations.
 
+## Backups
+
+Backups do not add a table or change the data model version (still **1**).
+
+- `echoforge backup create` writes `<name>.db`, a standalone SQLite file created by `VACUUM INTO`. It contains the same tables and rows as `echoforge.db` plus `_sqlx_migrations`, data model version `1`, and no WAL requirement. The backup file passes `PRAGMA integrity_check` and `PRAGMA foreign_key_check` on its own.
+- Beside it is `<name>.db.manifest.json`, a separate JSON document (not stored inside the database, so the database hash is self-contained). Its fields are documented in [CLI_REFERENCE.md](CLI_REFERENCE.md#echoforge-backup-create---output-path).
+- `integrity.row_counts` covers every table in `sqlite_master` where `type = 'table'` and the name does not start with `sqlite_`, sorted by name. In v1 that is `_sqlx_migrations`, `meta`, `workspaces` and `workspace_excludes`.
+- A backup is valid only when both files are present and match. Verification is read-only; it never changes either file or the live database.
+- Backups are versioned by the manifest `schema_version` (format) and the database `meta.data_model_version` (schema). A backup from a future data model version or a newer manifest schema is refused by `backup verify` in this build.
+
 ## Planned tables (not present yet)
 
 Events, snapshots, snapshot entries, environment fingerprints, baselines, drift findings, checkpoints and graph projections arrive with their milestones (M2–M9). They will be added as new tables in new migrations; this document will be updated with each one. No empty placeholder tables exist in v1.

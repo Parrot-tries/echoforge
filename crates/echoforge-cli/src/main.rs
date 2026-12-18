@@ -9,7 +9,8 @@ mod cli;
 mod render;
 
 use clap::Parser;
-use cli::{Cli, Command, ConfigCommand, WorkspaceCommand};
+use cli::{BackupCommand, Cli, Command, ConfigCommand, WorkspaceCommand};
+use echoforge_app::backup::{create_backup, verify_backup};
 use echoforge_app::config_view::effective_config;
 use echoforge_app::diagnostics::{run_doctor, run_health};
 use echoforge_app::error::AppError;
@@ -150,10 +151,7 @@ async fn execute(cli: Cli) -> Result<Output, AppError> {
             command: "search",
             milestone: "M9",
         }),
-        Command::Backup { command } => Err(AppError::Unavailable {
-            command: command.name(),
-            milestone: "M9",
-        }),
+        Command::Backup { command } => execute_backup(command, data_dir, json).await,
         Command::Tui => Err(AppError::Unavailable {
             command: "tui",
             milestone: "M10",
@@ -229,6 +227,34 @@ async fn execute_workspace(
                 )
             } else {
                 Ok(human(render::workspace_forgotten(&outcome)))
+            }
+        }
+    }
+}
+
+async fn execute_backup(
+    command: BackupCommand,
+    data_dir: Option<&Path>,
+    json: bool,
+) -> Result<Output, AppError> {
+    match command {
+        BackupCommand::Create(args) => {
+            let app = App::open(data_dir).await?;
+            let result = create_backup(&app, args.output.as_deref()).await;
+            app.close().await;
+            let outcome = result?;
+            if json {
+                json_output("backup.create", &json!({ "backup": outcome }), 0)
+            } else {
+                Ok(human(render::backup_create(&outcome)))
+            }
+        }
+        BackupCommand::Verify { path } => {
+            let outcome = verify_backup(&path).await?;
+            if json {
+                json_output("backup.verify", &json!({ "backup": outcome }), 0)
+            } else {
+                Ok(human(render::backup_verify(&outcome)))
             }
         }
     }

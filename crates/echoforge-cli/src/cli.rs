@@ -14,7 +14,7 @@ use std::path::PathBuf;
     name = "echoforge",
     version,
     about = "ECHOFORGE — The Digital Environment Time Machine",
-    long_about = "ECHOFORGE records explicitly authorized workspace metadata and filesystem events, then makes that history searchable, comparable and explainable.\n\nObserve. Understand. Travel.\n\nThis is a pre-release build: init, workspace enrollment controls, config, health and doctor are available. Commands marked [unavailable] are planned for later milestones and do nothing.",
+    long_about = "ECHOFORGE records explicitly authorized workspace metadata and filesystem events, then makes that history searchable, comparable and explainable.\n\nObserve. Understand. Travel.\n\nThis is a pre-release build: init, workspace enrollment controls, config, health, doctor and backup are available. Commands marked [unavailable] are planned for later milestones and do nothing.",
     propagate_version = true,
     arg_required_else_help = true
 )]
@@ -85,7 +85,7 @@ pub enum Command {
     /// Search recorded history [unavailable: planned for M9]
     Search(SearchArgs),
 
-    /// Create and verify backups [unavailable: planned for M9]
+    /// Create and verify consistent database backups with a manifest
     Backup {
         #[command(subcommand)]
         command: BackupCommand,
@@ -277,23 +277,22 @@ pub struct SearchArgs {
     pub limit: u32,
 }
 
-/// Backup commands (unavailable in this build).
+/// Backup commands.
 #[derive(Debug, Subcommand)]
 pub enum BackupCommand {
-    /// Create a consistent database backup with a manifest [unavailable: planned for M9]
-    Create,
-    /// Verify a backup file and its manifest [unavailable: planned for M9]
+    /// Create a consistent, verified SQLite backup with a manifest
+    Create(BackupCreateArgs),
+    /// Verify a backup and its manifest without modifying them
     Verify {
-        /// Path to the backup file
+        /// Path to the backup database, or to its .manifest.json file
         path: PathBuf,
     },
 }
 
-impl BackupCommand {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Create => "backup create",
-            Self::Verify { .. } => "backup verify",
-        }
-    }
+/// Arguments for `backup create`.
+#[derive(Debug, Args)]
+pub struct BackupCreateArgs {
+    /// Destination path for the backup database file (default: inside <data-dir>/backups; a .manifest.json file is written beside it)
+    #[arg(long, value_name = "PATH")]
+    pub output: Option<PathBuf>,
 }

@@ -42,6 +42,11 @@ impl Timestamp {
             .map_err(|_| CoreError::InvalidTimestamp(raw.to_string()))
     }
 
+    /// Compact UTC form for filenames, for example `20261218T043030Z`.
+    pub fn compact_utc(&self) -> String {
+        self.0.format("%Y%m%dT%H%M%SZ").to_string()
+    }
+
     /// Human display in local time with the UTC offset, for example
     /// `2026-12-18 10:15:30 +05:45`.
     pub fn display_local(&self) -> String {

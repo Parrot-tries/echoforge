@@ -1,6 +1,6 @@
 # Recovery guide
 
-This guide covers the M0–M1 build. No backup/restore command exists yet (M9). Nothing here tells you to delete workspace files: ECHOFORGE never stores or edits anything inside enrolled workspaces.
+This guide covers the M0–M1 build plus `backup create` and `backup verify` (early M9 slice). Restore is still manual; no automatic restore command exists yet. Nothing here tells you to delete workspace files: ECHOFORGE never stores or edits anything inside enrolled workspaces.
 
 ## Where state lives
 
@@ -88,22 +88,47 @@ echoforge workspace add /new/path --name "Old Name" --consent
 
 A duplicated location (same directory enrolled under another name) is refused; use `workspace list` to find the existing record.
 
-## Manual backup and restore (until `backup create` exists in M9)
+## Backup and restore
 
-A consistent copy needs no active writer. The CLI holds connections only for the duration of a command, so after a command exits:
-
-1. Copy `echoforge.db` **and** any existing `-wal` and `-shm` files together while no ECHOFORGE command is running. Copying only `echoforge.db` can miss committed data still in the WAL.
-2. If `sqlite3` is available, `sqlite3 echoforge.db ".backup 'echoforge-backup.db'"` produces a single consistent file.
-3. Store the backup wherever you protect other local data; it contains workspace paths and names.
-
-Restore into an empty data directory (or a staging directory first):
+### Create and verify a backup
 
 ```bash
-cp -r /path/to/backup-dir ~/.echoforge-restore
-ECHOFORGE_HOME=~/.echoforge-restore echoforge doctor
+echoforge backup create
+# or choose the destination database path (a .manifest.json file is written beside it):
+echoforge backup create --output /safe/place/echoforge-2026-12-18.db
+echoforge backup verify /safe/place/echoforge-2026-12-18.db
 ```
 
-Check `doctor` before replacing a working store. Never overwrite the only working database without a copy of the old one.
+- `backup create` writes a transactionally consistent SQLite snapshot using `VACUUM INTO`. It works while the CLI is open elsewhere and includes committed WAL content. By default the two files go in `<data-dir>/backups/` as `echoforge-backup-<UTC timestamp>-<8 hex>.db` and `.db.manifest.json`.
+- Each backup is two files that belong together: the SQLite snapshot and its JSON manifest (manifest schema version, creation time, tool version, data model version, file size, SHA-256, SQLite check results, migration count and per-table row counts).
+- Files are built at temporary paths in the destination directory, flushed to disk and renamed into place. Existing backups are never overwritten (exit 4, `backup_destination_exists`).
+- `backup verify <path>` accepts the `.db` file or the `.manifest.json` file. It opens the database read-only and checks size, SHA-256, `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, schema/migration versions and row counts against the manifest. It detects a missing manifest, truncated or edited files, edited metadata and unsupported manifest versions. It changes nothing.
+- Verification is an integrity check, not a signature: a person who edits both files and recomputes the hash and manifest can produce a backup that verifies. Keep backups in a location you trust.
+- Backups contain the same sensitive enrollment data (workspace names and paths) as the live database and are not encrypted. Protect them like the data directory. Deleting the live data directory does not delete backups you wrote elsewhere; remove those separately when you want full deletion.
+
+### Restore into a staging directory (manual)
+
+Automatic restore is planned for M9; until then restore by hand into a new directory so the working store is never overwritten:
+
+1. Verify the backup first: `echoforge backup verify <path>` must exit 0.
+2. Create a fresh staging data directory and initialize its config and schema:
+
+   ```bash
+   mkdir -p ~/.echoforge-restore
+   ECHOFORGE_HOME=~/.echoforge-restore echoforge init
+   ```
+
+3. Replace the staged database with the verified backup database (remove the old `-wal`/`-shm` files from the staging directory first):
+
+   ```bash
+   cp /safe/place/echoforge-2026-12-18.db ~/.echoforge-restore/echoforge.db
+   ECHOFORGE_HOME=~/.echoforge-restore echoforge doctor
+   ECHOFORGE_HOME=~/.echoforge-restore echoforge workspace list
+   ```
+
+4. Check `doctor` and the workspace list before switching over. Never overwrite the only working database without a backup of it. To use the restored store, point `--data-dir` or `ECHOFORGE_HOME` at it, or move it into place after keeping the old data directory as a copy.
+
+Manual snapshot alternative: if `sqlite3` is available, `sqlite3 echoforge.db ".backup 'copy.db'"` also makes a consistent copy. Copying `echoforge.db` by hand together with `-wal` and `-shm` while no ECHOFORGE command runs is a last-resort fallback; prefer `backup create`.
 
 ## Removing all ECHOFORGE state
 
@@ -118,6 +143,7 @@ Note that SQLite may keep deleted bytes in free pages/WAL until the file is remo
 - `init` idempotence and verification; invalid config leaves DB unchanged.
 - `doctor` on uninitialized, healthy and broken-config stores; health succeeds again after config repair.
 - `forget` leaves a marker file in the synthetic workspace intact.
+- Backup create/verify: consistent snapshot with manifest, verify by database or manifest path, no sidecar files left by verify, default and `--output` destinations, temp-file cleanup, refusal to overwrite, missing database, missing/invalid manifest, edited manifest row counts, unsupported manifest version, size and SHA-256 mismatch, and original backup unchanged after failed checks.
 - Corrupt stored timestamps are reported as `corrupt_data` instead of panicking.
 
 Fault injection for mid-write interruption, disk-full and permission failures is planned for M11 (WP-068).

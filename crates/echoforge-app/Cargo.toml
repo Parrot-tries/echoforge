@@ -10,5 +10,10 @@ echoforge-core = { path = "../echoforge-core" }
 echoforge-storage = { path = "../echoforge-storage" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

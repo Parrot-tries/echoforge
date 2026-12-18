@@ -4,11 +4,13 @@
 //! people. Timestamps are shown in local time with the UTC offset, plus the
 //! UTC instant for stored records.
 
+use echoforge_app::backup::{BackupCreateOutcome, BackupManifest, BackupVerifyOutcome};
 use echoforge_app::config_view::{value_text, ConfigEntry};
 use echoforge_app::diagnostics::{Check, CheckStatus, DoctorReport, HealthReport};
 use echoforge_app::init::InitOutcome;
 use echoforge_core::Workspace;
 use echoforge_storage::ForgetOutcome;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Render `echoforge init` output.
@@ -240,6 +242,69 @@ pub fn doctor(report: &DoctorReport) -> String {
         report.summary.ok, report.summary.warning, report.summary.failure, report.summary.skipped
     ));
     out
+}
+
+/// Render the result of `backup create`.
+pub fn backup_create(outcome: &BackupCreateOutcome) -> String {
+    let manifest = &outcome.manifest;
+    format!(
+        "Backup created and verified.\n\n  \
+         Database : {} ({} byte(s))\n  \
+         Manifest : {}\n{}\n\n\
+         Restore is not automated in this build. Verify again any time with:\n  \
+         echoforge backup verify <path-to-backup-db>\n",
+        outcome.database_path,
+        manifest.integrity.size_bytes,
+        outcome.manifest_path,
+        manifest_lines(manifest),
+    )
+}
+
+/// Render the result of `backup verify`.
+pub fn backup_verify(outcome: &BackupVerifyOutcome) -> String {
+    let manifest = &outcome.manifest;
+    format!(
+        "Backup verified: OK\n\n  \
+         Database : {}\n  \
+         Manifest : {}\n{}\n\n\
+         The backup matches its manifest. Verification does not prove who created it.\n",
+        outcome.database_path,
+        outcome.manifest_path,
+        manifest_lines(manifest),
+    )
+}
+
+fn manifest_lines(manifest: &BackupManifest) -> String {
+    format!(
+        "  Created  : {}\n  \
+         Tool     : echoforge {}\n  \
+         Schema   : manifest version {}, data model version {}, {} migration(s) applied\n  \
+         SHA-256  : {}\n  \
+         Size     : {} byte(s)\n  \
+         Integrity: {} (foreign key violations: {})\n  \
+         Rows     : {}",
+        manifest.created_at.display_local_with_utc(),
+        manifest.echoforge_version,
+        manifest.schema_version,
+        manifest.data_model_version,
+        manifest.integrity.migrations_applied,
+        manifest.integrity.sha256,
+        manifest.integrity.size_bytes,
+        manifest.integrity.integrity_check,
+        manifest.integrity.foreign_key_violations,
+        row_counts_text(&manifest.integrity.row_counts),
+    )
+}
+
+fn row_counts_text(counts: &BTreeMap<String, i64>) -> String {
+    if counts.is_empty() {
+        return "(none)".to_string();
+    }
+    counts
+        .iter()
+        .map(|(table, count)| format!("{table}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn render_checks(checks: &[Check]) -> String {

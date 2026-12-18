@@ -58,6 +58,15 @@ pub enum AppError {
     #[error("verification failed: {detail}")]
     Verification { detail: String },
 
+    #[error("backup destination already exists: {path}")]
+    BackupDestinationExists { path: PathBuf },
+
+    #[error("backup file not found: {path}")]
+    BackupNotFound { path: PathBuf },
+
+    #[error("backup verification failed: {details}")]
+    BackupVerificationFailed { details: String },
+
     #[error("no workspace matches '{reference}'")]
     WorkspaceNotFound { reference: String },
 
@@ -106,6 +115,8 @@ impl AppError {
                 StorageError::Database(_) => "storage_error",
                 StorageError::Migration(_) => "migration_error",
                 StorageError::DatabaseMissing { .. } => "database_missing",
+                StorageError::BackupTargetExists { .. } => "backup_destination_exists",
+                StorageError::NonUtf8Path { .. } => "non_utf8_path",
                 StorageError::SchemaUnsupported(_) => "schema_unsupported",
                 StorageError::DuplicateName { .. } => "duplicate_workspace_name",
                 StorageError::DuplicatePath { .. } => "duplicate_workspace_path",
@@ -120,6 +131,9 @@ impl AppError {
             Self::Io { .. } => "io_error",
             Self::SchemaOutOfDate { .. } => "schema_out_of_date",
             Self::Verification { .. } => "verification_failed",
+            Self::BackupDestinationExists { .. } => "backup_destination_exists",
+            Self::BackupNotFound { .. } => "backup_not_found",
+            Self::BackupVerificationFailed { .. } => "backup_verification_failed",
             Self::WorkspaceNotFound { .. } => "workspace_not_found",
             Self::AmbiguousWorkspace { .. } => "ambiguous_workspace",
             Self::ConsentRequired => "consent_required",
@@ -136,10 +150,12 @@ impl AppError {
             Self::WorkspaceNotFound { .. } | Self::AmbiguousWorkspace { .. } => 3,
             Self::ConsentRequired | Self::ConfirmationRequired { .. } => 5,
             Self::Unavailable { .. } => 6,
-            Self::Conflict => 4,
+            Self::Conflict | Self::BackupDestinationExists { .. } => 4,
             Self::Core(CoreError::InvalidWorkspaceTransition { .. }) => 4,
             Self::Storage(
-                StorageError::DuplicateName { .. } | StorageError::DuplicatePath { .. },
+                StorageError::DuplicateName { .. }
+                | StorageError::DuplicatePath { .. }
+                | StorageError::BackupTargetExists { .. },
             ) => 4,
             _ => 1,
         }
@@ -192,6 +208,18 @@ impl AppError {
             Self::ConfirmationRequired { action } => Some(format!(
                 "Re-run with --confirm to {action}. This deletes only ECHOFORGE records for the workspace; files inside the workspace are never touched."
             )),
+            Self::BackupDestinationExists { .. } => Some(
+                "Backups are never overwritten. Choose another --output path or move the existing backup files."
+                    .to_string(),
+            ),
+            Self::BackupNotFound { .. } => Some(
+                "Check the path. `backup verify` accepts the backup .db file or its .manifest.json file."
+                    .to_string(),
+            ),
+            Self::BackupVerificationFailed { .. } => Some(
+                "Do not restore this backup. It is missing, modified or corrupted relative to its manifest. Create a new backup from a healthy store."
+                    .to_string(),
+            ),
             Self::Unavailable { .. } => {
                 Some("Nothing was changed. See docs/ROADMAP.md for the milestone plan.".to_string())
             }

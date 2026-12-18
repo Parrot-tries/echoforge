@@ -14,6 +14,12 @@ pub enum StorageError {
     #[error("database file not found: {path}")]
     DatabaseMissing { path: PathBuf },
 
+    #[error("backup destination already exists: {path}")]
+    BackupTargetExists { path: PathBuf },
+
+    #[error("path is not valid UTF-8: {path}")]
+    NonUtf8Path { path: PathBuf },
+
     #[error("unsupported database schema: {0}")]
     SchemaUnsupported(String),
 

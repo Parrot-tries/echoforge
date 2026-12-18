@@ -6,7 +6,7 @@ ECHOFORGE is a local-first, explainable history and comparison engine for direct
 
 Non-goals: system monitoring, backup of file contents, task management, antivirus, cloud analytics, keylogging, screenshot capture, clipboard capture, browser-history collection, credential/token collection, private-key collection, wholesale environment-variable capture, and executing scripts found in workspaces.
 
-## Current build (M0–M1)
+## Current build (M0–M1 plus backup create/verify from M9)
 
 ```
                  ┌───────────────────────────────────────────────┐
@@ -18,14 +18,16 @@ Non-goals: system monitoring, backup of file contents, task management, antiviru
                  ┌───────────────────────▼───────────────────────┐
                  │ echoforge-app                                 │
                  │  init · config view · workspace operations    │
-                 │  health · doctor · data-dir resolution        │
+                 │  health · doctor · backup create/verify       │
+                 │  data-dir resolution                          │
                  └───────────┬───────────────────────┬───────────┘
                              │ uses                  │ uses
              ┌───────────────▼───────────────┐   ┌───▼──────────────────────────┐
              │ echoforge-storage             │   │ echoforge-core               │
              │  SQLx + SQLite · migrations   │   │  IDs · UTC timestamps        │
              │  repositories · pragmas       │   │  path identity · safety      │
-             │  integrity checks             │   │  consent scope · config      │
+             │  integrity checks · read-only │   │  consent scope · config      │
+             │  open · VACUUM INTO snapshots │   │  typed errors                │
              └───────────────┬───────────────┘   └──────────────────────────────┘
                              │
                     SQLite file in data dir
@@ -34,7 +36,7 @@ Non-goals: system monitoring, backup of file contents, task management, antiviru
 
 - **echoforge-core** has no database, terminal or CLI code. It owns the domain vocabulary and invariants so a TUI or future GUI can reuse them without the CLI (WP-077).
 - **echoforge-storage** owns SQL, migrations, transactions and pragmas. Every mutating statement is a single guarded statement or inside an explicit transaction.
-- **echoforge-app** orchestrates. It returns typed data and errors, never prints. `init` is the only command that applies migrations.
+- **echoforge-app** orchestrates. It returns typed data and errors, never prints. `init` is the only command that applies migrations. The backup module builds the manifest, streams SHA-256, publishes files atomically and verifies backups read-only.
 - **echoforge-cli** parses arguments, renders human output or the versioned JSON envelope, and maps errors to exit codes.
 
 Crates for later milestones (`echoforge-observer`, `echoforge-snapshot`, `echoforge-drift`, `echoforge-graph`, `echoforge-query`, `echoforge-tui`) are added when their vertical slice is implemented. Empty crates with fake handlers are not created.
@@ -71,6 +73,17 @@ Deterministic order (`created_at`, then `id`). A reference resolves by exact ID,
 - `health` requires a working initialized store, uses `quick_check`, verifies pragmas and schema version, runs `foreign_key_check`, reports measured database file size and workspace counts. It states explicitly that no observer is running. Warnings do not fail the command; failures exit 1.
 - `doctor` still runs when the config is invalid or missing and the database is missing. It checks the data directory, performs a short-lived write probe (created and immediately removed), validates config, and opens the database if present for full `integrity_check`, pragmas, schema, migrations, foreign keys and counts. Every failed check has a remediation hint. Doctor never deletes or repairs data automatically.
 
+### `backup create` and `backup verify`
+See ADR-0005 for the decision and alternatives.
+
+1. `backup create` resolves the destination (`--output` made absolute, or `<data-dir>/backups/echoforge-backup-<UTC timestamp>-<8 hex>.db`) and refuses if either final file already exists (exit 4).
+2. It creates the parent directory and hidden temporary paths in that same directory.
+3. Storage runs `VACUUM INTO '<escaped temp path>'` on the live pool. SQLite writes a transactionally consistent, compacted snapshot including committed WAL content. The path is escaped as a SQLite string literal (single quotes doubled); the temporary file does not exist beforehand.
+4. The snapshot is opened strictly read-only (`Database::open_read_only`) and inspected: `data_model_version`, applied migration count, full `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, and row counts for every non-internal table (quoted identifiers from `sqlite_master`).
+5. The temporary database is synced with `sync_all`; its size and SHA-256 are computed by streaming 64 KiB chunks; the manifest (`schema_version: 1`, UTC `created_at`, tool version, data model version, integrity metadata) is serialized as pretty JSON and written to the temporary manifest with `create_new` and `sync_all`.
+6. Publishing renames the database into place, then the manifest. If the second rename fails, the newly renamed database is removed. Any error removes both temporary files. An existing backup is never overwritten.
+7. `backup verify <path>` accepts the database or manifest path, requires the database file, reads the manifest with a 1 MiB size limit, compares file size and SHA-256, and opens the database read-only to repeat the integrity, foreign-key, schema, migration and row-count checks against the manifest and this build's supported schema. It collects all failures into one typed error (`backup_verification_failed`, exit 1) and never writes to the backup.
+
 ## Durability, concurrency and locking
 
 - SQLite `journal_mode = WAL` allows readers while one writer commits.
@@ -89,7 +102,7 @@ Deterministic order (`created_at`, then `id`). A reference resolves by exact ID,
 - Domain errors (`echoforge-core`), storage errors (`echoforge-storage`) and application errors (`echoforge-app`) are typed enums that preserve source errors. No `unwrap`/`expect` is used on runtime or user-controlled paths.
 - Human output goes to stdout; errors and hints go to stderr.
 - `--json` prints one JSON object to stdout, including errors, with `schema_version: 1`. Errors have `ok: false` and an `error` object with stable `code`, `message` and optional `hint`.
-- Exit codes: 0 success, 1 failure, 2 usage, 3 not found / ambiguous, 4 conflict / invalid state, 5 consent / confirmation required, 6 unavailable command.
+- Exit codes: 0 success, 1 failure (including backup verification failure and missing backup), 2 usage, 3 not found / ambiguous, 4 conflict / invalid state (including an existing backup destination), 5 consent / confirmation required, 6 unavailable command.
 - Unavailable commands return exit 6 and change nothing. They are advertised in `--help` as `[unavailable: planned for ...]`.
 
 See [CLI_REFERENCE.md](CLI_REFERENCE.md) for exact fields.
@@ -106,7 +119,8 @@ See [CLI_REFERENCE.md](CLI_REFERENCE.md) for exact fields.
 - **Core unit tests:** IDs, UTC timestamp parsing/formatting and local display, path identity normalisation, dangerous-root refusals, symlink resolution (Unix), name validation, lifecycle state machine.
 - **Property tests (proptest):** path identity key idempotence, name validation predicate, name key idempotence.
 - **Storage integration tests:** migrations and pragmas on a fresh database, idempotent reopen, CRUD round trip, unique violations mapped to duplicate errors, optimistic pause/resume guard, cascade and keep-other-workspaces on forget, corrupt-row detection.
-- **CLI end-to-end tests:** run the compiled binary against temporary data directories and synthetic workspace directories for init idempotence, `--data-dir` precedence, consent gate, content-hash opt-in, unsafe roots, duplicates, reference resolution, lifecycle, forget leaving workspace files untouched, health, doctor on healthy/uninitialized/broken config, config sources, and every unavailable command.
+- **Backup tests:** storage test for `VACUUM INTO` + read-only open (independent copy, read-only refuses writes, SQLite literal escaping); app unit tests for path resolution and the SHA-256 helper; CLI end-to-end tests for default and `--output` backups, manifest fields and on-disk match, verification by database and manifest path, no side files or byte changes from verification, refusal to overwrite, missing database, missing/invalid/future manifests, appended-byte size and hash mismatch, edited row counts, and human output.
+- **CLI end-to-end tests:** run the compiled binary against temporary data directories and synthetic workspace directories for init idempotence, `--data-dir` precedence, consent gate, content-hash opt-in, unsafe roots, duplicates, reference resolution, lifecycle, forget leaving workspace files untouched, health, doctor on healthy/uninitialized/broken config, config sources, backup commands, and every unavailable command.
 - **Fault cases covered now:** missing config, invalid config, missing database, uninitialized directory, missing/blocked paths, malformed stored data. Fault injection for observer interruption and storage failures belongs to M2+ (WP-068).
 
 No test uses the owner's real workspace as fixture data; tests create synthetic directories under temporary folders.

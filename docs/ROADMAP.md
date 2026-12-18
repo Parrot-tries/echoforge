@@ -7,7 +7,7 @@ This roadmap separates the MVP, a stable release and later ideas. Current status
 | Milestone | Deliverable | Status |
 | --- | --- | --- |
 | M0 | Repository inspection, ADRs, Rust workspace, CI | Complete locally (fmt/clippy/tests/release build pass on Windows; CI workflow ready, see BUILD_STATUS.md) |
-| M1 | Core domain, SQLite storage, typed config, `init`, workspace enrollment and controls | Complete locally (53 tests pass; CLI demo verified on synthetic workspace) |
+| M1 | Core domain, SQLite storage, typed config, `init`, workspace enrollment and controls | Complete locally (all tests pass; CLI demo verified on synthetic workspace) |
 | M2 | Filesystem observer with `notify` behind a collector interface, bounded queue, ignore rules with dry-run and rule attribution, reconciliation | Planned |
 | M3 | Event normalization, dedup, ordering aids, timeline storage and indexed pagination/filters | Planned |
 | M4 | Immutable snapshot records, best-effort capture with explicit completeness and errors | Planned |
@@ -15,7 +15,7 @@ This roadmap separates the MVP, a stable release and later ideas. Current status
 | M6 | Allowlisted environment fingerprints (tool versions, declared dependencies, nominated config metadata, redaction) | Planned |
 | M7 | Explainable drift detection against baselines with confidence and accepted-baseline history | Planned |
 | M8 | Typed memory graph projection and bounded traversal/visualization data | Planned |
-| M9 | Local search and query grammar, retention with preview, export/import, backup create/verify/restore verification, storage observability | Planned |
+| M9 | Local search and query grammar, retention with preview, export/import, backup create/verify/restore verification, storage observability | **Partial** — `backup create` / `backup verify` (consistent SQLite snapshot, manifest, atomic publish, read-only integrity verification) are implemented and tested; search, query grammar, retention, export/import, restore automation and storage observability are not started |
 
 ## Stable release (M10–M11)
 

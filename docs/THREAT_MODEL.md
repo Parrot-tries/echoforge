@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: ECHOFORGE M0–M1 as built in this repository (local CLI, SQLite data directory, explicit workspace enrollment). Later milestones add observation, snapshots and graph features; this document will be extended with them.
+Scope: ECHOFORGE M0–M1 plus `backup create` / `backup verify` (early M9 slice) as built in this repository (local CLI, SQLite data directory, explicit workspace enrollment). Later milestones add observation, snapshots and graph features; this document will be extended with them.
 
 ## Assets
 
@@ -36,6 +36,9 @@ Scope: ECHOFORGE M0–M1 as built in this repository (local CLI, SQLite data dir
 | Resource exhaustion in later observation | Config bounds `max_pending_events` and `reconcile_interval_secs` validated now; no observer exists yet | Bounded queue, backpressure, scan duration and graph limits must be implemented and tested in M2–M8 (WP-047) |
 | Supply-chain compromise | Minimal dependency set, committed `Cargo.lock`, MIT-licensed crates, no build scripts authored by this project; CI uses read-only token | No `cargo-audit`/`cargo-deny` gate yet; planned for M12 (WP-061) |
 | Concurrent writers corrupting state | SQLite WAL, busy timeout, optimistic status guard `WHERE status = expected`, explicit transactions | Multi-process write throughput is limited; no service lock until M2 |
+| Restoring a corrupted, truncated or edited backup | `backup create` uses SQLite `VACUUM INTO` for a consistent snapshot, verifies it before publishing, and writes a sidecar manifest with file size, SHA-256, SQLite integrity results, schema/migration version and row counts; `backup verify` opens the database read-only and checks all of these, collecting every failure (exit 1 `backup_verification_failed`) | Backups are not signed. An attacker who edits both files and recomputes the hash and manifest can produce a backup that verifies; verification proves consistency with the manifest, not origin. Manifest values are untrusted input (size limit 1 MiB, typed parsing) |
+| Half-written or overwritten backup files | Snapshot and manifest are built at temporary paths in the destination directory, flushed with `sync_all`, and renamed into place; existing backups are refused (exit 4); temporary files are removed on error; a missing manifest makes the backup fail verification | Power loss during rename is handled per file; a crash between the database and manifest renames leaves an incomplete backup that fails verification until a new backup is made |
+| Backup leaks sensitive enrollment data | Backups contain the same workspace names, paths and consent scope as the live store; default location is inside the data directory; manifest contains only counts, hashes, versions and timestamps, no paths | Backups are not encrypted. Users who copy backups elsewhere must protect them. Deleting the live data directory does not remove backups written to other locations |
 | Secrets in configuration | Config contains only non-sensitive settings; unknown keys rejected | Config file permissions rely on OS defaults; document guidance to restrict the data directory |
 
 ## Out of scope for M1
@@ -43,8 +46,9 @@ Scope: ECHOFORGE M0–M1 as built in this repository (local CLI, SQLite data dir
 - Encrypting the local database at rest.
 - Multi-user access control and teams.
 - Remote/network operation.
-- Tamper-evident audit logs or signatures.
-- Full file-content backup and restore.
+- Tamper-evident audit logs or digital signatures on history or backups.
+- Full file-content backup of workspaces (ECHOFORGE backs up only its own SQLite store).
+- Backup encryption at rest and automatic restore.
 - Sandboxing the ECHOFORGE process itself beyond the OS account boundary.
 
 ## Verification notes
@@ -52,6 +56,7 @@ Scope: ECHOFORGE M0–M1 as built in this repository (local CLI, SQLite data dir
 - Unsafe-root refusals and duplicate handling are covered by core unit tests and CLI end-to-end tests.
 - Forgetting leaves synthetic workspace files intact in the end-to-end test.
 - Doctor reports failures without modifying data (write probe is created and removed; config/database are only read).
+- Backup tests check manifest contents, read-only verification (no `-wal`/`-shm` side files, bytes unchanged), tampered database size/hash, edited manifest row counts, invalid and future-version manifests, missing manifest/database, and refusal to overwrite.
 - Every unavailable command is tested to exit 6 without creating a data directory.
 
 Report security issues privately as described in [../SECURITY.md](../SECURITY.md). Do not include private paths, tokens or database files in public issues.

@@ -35,6 +35,12 @@ fn connect_options(path: &Path) -> SqliteConnectOptions {
         .busy_timeout(Duration::from_secs(5))
 }
 
+/// Quote a value as a SQLite string literal. SQLite string literals escape a
+/// single quote by doubling it; there is no backslash escape.
+fn sqlite_string_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
 impl Database {
     /// Connect to an existing database file without running migrations or
     /// creating the file. Used by read-only diagnostics and normal commands.
@@ -49,6 +55,46 @@ impl Database {
             .connect_with(connect_options(path))
             .await?;
         Ok(Self { pool })
+    }
+
+    /// Open an existing SQLite file strictly read-only: no journal changes, no
+    /// migrations and no writes. Used to verify backups without modifying them.
+    pub async fn open_read_only(path: &Path) -> Result<Self, StorageError> {
+        if !path.is_file() {
+            return Err(StorageError::DatabaseMissing {
+                path: path.to_path_buf(),
+            });
+        }
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect_with(options)
+            .await?;
+        Ok(Self { pool })
+    }
+
+    /// Write a transactionally consistent snapshot of the live database to a
+    /// new file using SQLite `VACUUM INTO`. The snapshot includes committed WAL
+    /// content and is compacted. The destination must not exist. The caller is
+    /// responsible for verifying and publishing the file.
+    pub async fn vacuum_into(&self, destination: &Path) -> Result<(), StorageError> {
+        if destination.exists() {
+            return Err(StorageError::BackupTargetExists {
+                path: destination.to_path_buf(),
+            });
+        }
+        let destination_text = destination
+            .to_str()
+            .ok_or_else(|| StorageError::NonUtf8Path {
+                path: destination.to_path_buf(),
+            })?;
+        let sql = format!("VACUUM INTO {}", sqlite_string_literal(destination_text));
+        sqlx::query(&sql).execute(&self.pool).await?;
+        Ok(())
     }
 
     /// Open (creating the file if needed) and apply all pending migrations.
@@ -268,6 +314,70 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, StorageError::DatabaseMissing { .. }), "{err}");
+    }
+
+    #[tokio::test]
+    async fn vacuum_into_creates_independent_read_only_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let live_path = dir.path().join("live.db");
+        let backup_path = dir.path().join("backup dir's copy.db");
+        let db = Database::open_and_migrate(&live_path).await.unwrap();
+        sqlx::query("INSERT INTO meta (key, value) VALUES ('test_marker', 'present') ")
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        db.vacuum_into(&backup_path).await.unwrap();
+        assert!(backup_path.is_file());
+
+        let backup = Database::open_read_only(&backup_path).await.unwrap();
+        assert_eq!(backup.data_model_version().await.unwrap(), "1");
+        assert_eq!(
+            backup.applied_migration_count().await.unwrap() as usize,
+            Database::available_migration_count()
+        );
+        assert_eq!(backup.integrity_check().await.unwrap(), vec!["ok"]);
+        assert!(backup.foreign_key_check().await.unwrap().is_empty());
+        assert_eq!(
+            backup.meta_value("test_marker").await.unwrap(),
+            Some("present".to_string())
+        );
+
+        // The read-only handle refuses writes.
+        let write = sqlx::query("DELETE FROM meta WHERE key = 'data_model_version'")
+            .execute(backup.pool())
+            .await;
+        assert!(write.is_err(), "read-only backup accepted a write");
+        backup.close().await;
+
+        // The snapshot is independent of later writes to the live database.
+        sqlx::query("DELETE FROM meta WHERE key = 'test_marker'")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let backup = Database::open_read_only(&backup_path).await.unwrap();
+        assert_eq!(
+            backup.meta_value("test_marker").await.unwrap(),
+            Some("present".to_string())
+        );
+        backup.close().await;
+
+        let err = db.vacuum_into(&backup_path).await.unwrap_err();
+        assert!(
+            matches!(err, StorageError::BackupTargetExists { .. }),
+            "{err}"
+        );
+        db.close().await;
+    }
+
+    #[test]
+    fn sqlite_string_literal_escapes_quotes() {
+        assert_eq!(sqlite_string_literal("plain"), "'plain'");
+        assert_eq!(sqlite_string_literal("it's"), "'it''s'");
+        assert_eq!(
+            sqlite_string_literal(r"C:\backups\it's.db"),
+            r"'C:\backups\it''s.db'"
+        );
     }
 
     #[test]

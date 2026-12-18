@@ -4,6 +4,7 @@
 //! layer. It returns typed, serialisable results and errors; it never prints
 //! to the terminal, so the CLI and a future TUI or GUI can share it.
 
+pub mod backup;
 pub mod config_view;
 pub mod context;
 pub mod diagnostics;

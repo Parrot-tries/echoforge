@@ -396,8 +396,11 @@ dependencies = [
  "echoforge-storage",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
+ "tempfile",
  "thiserror",
+ "uuid",
 ]
 
 [[package]]

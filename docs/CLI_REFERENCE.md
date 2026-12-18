@@ -1,6 +1,6 @@
 # CLI reference
 
-Binary name: `echoforge` (Windows: `echoforge.exe`). This reference describes the M0–M1 build. Commands marked **unavailable** are listed in `--help` with `[unavailable: planned for ...]`, return exit code 6, print a clear message, and change nothing.
+Binary name: `echoforge` (Windows: `echoforge.exe`). This reference describes the M0–M1 build plus `backup create` / `backup verify` from M9. Commands marked **unavailable** are listed in `--help` with `[unavailable: planned for ...]`, return exit code 6, print a clear message, and change nothing.
 
 ## Global options
 
@@ -30,7 +30,7 @@ Workspace references (wherever `<workspace>` is accepted): exact workspace ID (`
 | 1 | Failure: invalid input, configuration error, storage/I/O error, failed verification or diagnostics |
 | 2 | Usage error from the argument parser |
 | 3 | Workspace reference not found or ambiguous |
-| 4 | Conflict or invalid state: duplicate workspace, pause/resume of a workspace already in that state, concurrent change |
+| 4 | Conflict or invalid state: duplicate workspace, pause/resume of a workspace already in that state, concurrent change, backup destination already exists |
 | 5 | Explicit consent (`--consent`) or confirmation (`--confirm`) required |
 | 6 | Command not available in this build |
 
@@ -171,6 +171,47 @@ Detailed diagnostics that still run when the setup is broken. Checks: data direc
 
 `--json` data: `status`, `data_dir`, `data_dir_source`, `config_file`, `database_path`, `checks`, `summary`, `workspaces` (or `null` when the database could not be queried).
 
+### `echoforge backup create [--output <PATH>]`
+
+Create one consistent SQLite backup of the live store and a manifest that describes it. Requires an initialized data directory; it records no workspace files.
+
+- **Consistent snapshot:** SQLite `VACUUM INTO` writes a transactionally consistent, compacted copy of the database, including committed WAL content. It runs online, so another process can keep using the store.
+- **Manifest:** a sidecar JSON file named `<backup-db>.manifest.json` is written next to the database. Fields: `schema_version` (manifest format version, currently `1`), `created_at` (UTC), `echoforge_version`, `data_model_version`, and `integrity` (`size_bytes`, `sha256`, `integrity_check`, `foreign_key_violations`, `migrations_applied`, `row_counts` for every non-internal table).
+- **Verified before publishing:** the new snapshot is checked read-only with `PRAGMA integrity_check = ok`, `PRAGMA foreign_key_check` (no violations), the supported data model version, the expected migration count, and per-table row counts. Its size and SHA-256 are computed by streaming the file.
+- **Atomic writes:** the snapshot and manifest are built at hidden temporary paths in the destination directory, flushed with `sync_all`, and renamed into place (database first, manifest second). A crash between renames leaves an incomplete backup that fails verification, never a partial file at the final name. Temporary files are removed on error.
+- **Never overwrites:** if the destination database or manifest already exists the command exits 4 with `backup_destination_exists` and changes nothing. Default path: `<data-dir>/backups/echoforge-backup-<YYYYMMDDTHHMMSSZ>-<8 hex>.db` (UTC timestamp plus random suffix); missing parent directories for `--output` are created.
+- **Not a restore command:** restore automation is planned for M9; use `backup verify` first. See [RECOVERY.md](RECOVERY.md).
+
+```bash
+echoforge backup create
+echoforge backup create --output /safe/place/echoforge-2026-12-18.db --json
+```
+
+`--json` data: `{ "backup": { "database_path", "manifest_path", "manifest": { ... } } }`.
+
+### `echoforge backup verify <path>`
+
+Verify a backup without modifying it. `<path>` may be the backup database file or its `.manifest.json` file. Does not require an initialized data directory. The backup database is opened read-only, so verification creates no `-wal`/`-shm` files and changes no bytes.
+
+Checks (all failures are collected and reported together):
+
+1. Manifest exists, is valid JSON, is within 1 MiB, and has a supported `schema_version`.
+2. Backup file size and SHA-256 match the manifest (streamed hash).
+3. `PRAGMA integrity_check` returns `ok`.
+4. `PRAGMA foreign_key_check` finds no violations.
+5. Database data model version equals the manifest value and is supported by this build; applied migrations equal the manifest value and this build's migration count.
+6. Per-table row counts equal the manifest `row_counts`.
+7. Manifest records `integrity_check = "ok"` and `foreign_key_violations = 0`.
+
+Exit 0 on success. On failure, exit 1 with error code `backup_verification_failed` and the reasons in the message. A missing backup database exits 1 with `backup_not_found`. Verification proves that the two files match and the database passes SQLite integrity checks; it is **not** a digital signature and does not prove who created the backup.
+
+```bash
+echoforge backup verify /safe/place/echoforge-2026-12-18.db
+echoforge backup verify /safe/place/echoforge-2026-12-18.db.manifest.json --json
+```
+
+`--json` data: `{ "backup": { "verified": true, "database_path", "manifest_path", "manifest": { ... } } }`.
+
 ## Unavailable commands
 
 These commands parse their documented arguments, then return exit code 6 with error code `unavailable`, a message such as ``` `timeline` is not available in this build (planned for M3) ```, a hint that nothing was changed, and no side effects (they do not even require an initialized data directory).
@@ -183,7 +224,6 @@ These commands parse their documented arguments, then return exit code 6 with er
 | `drift scan <workspace>` | M6–M7 |
 | `graph explore <workspace> [--depth <n>] [--limit <n>]` | M8 |
 | `search <query> [--workspace <workspace>] [--limit <n>]` | M9 |
-| `backup create`, `backup verify <path>` | M9 |
 | `tui` | M10 |
 
 ## Error codes
@@ -202,6 +242,9 @@ These commands parse their documented arguments, then return exit code 6 with er
 | `schema_out_of_date` | Migrations pending or unsupported data model version |
 | `storage_error`, `corrupt_data`, `migration_error` | SQLite or stored-data problem |
 | `verification_failed` | `init` post-migration verification failed |
+| `backup_destination_exists` | `backup create` target database or manifest already exists (exit 4) |
+| `backup_not_found` | `backup verify` path does not point to an existing backup database (exit 1) |
+| `backup_verification_failed` | Backup is missing its manifest, is modified or is corrupt; message lists every failed check (exit 1) |
 | `unavailable` | Command not implemented in this build |
 
 ## Local demo (synthetic data)
@@ -216,6 +259,8 @@ target/release/echoforge workspace pause "Synthetic Demo"
 target/release/echoforge workspace resume "Synthetic Demo"
 target/release/echoforge health
 target/release/echoforge doctor
+target/release/echoforge backup create --output ./synthetic-backup.db
+target/release/echoforge backup verify ./synthetic-backup.db
 # Removes ECHOFORGE records only; the synthetic files stay on disk:
 target/release/echoforge workspace forget "Synthetic Demo" --confirm
 ```
