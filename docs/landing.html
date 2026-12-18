@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ECHOFORGE — Local-first workspace history</title>
+  <meta name="description" content="ECHOFORGE is a local-first Rust application that records explicitly authorized workspace metadata and filesystem events. It is not a system monitor, backup utility, or cloud analytics platform.">
+  <style>
+    :root {
+      --bg: #0c0f14;
+      --surface: #151922;
+      --line: #272e3b;
+      --text: #e8edf5;
+      --muted: #9aa6bd;
+      --accent: #7dd3fc;
+      --accent-2: #f4c2c2;
+      --soft: #1e2532;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 48px 24px 64px;
+    }
+    .masthead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 32px;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .brand .mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: linear-gradient(145deg, #1f2a3a, #0e131c);
+      border: 1px solid var(--line);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 16px -8px rgba(125, 211, 252, 0.25);
+    }
+    .brand .mark svg { width: 22px; height: 22px; }
+    .brand small {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+    }
+    .nav {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .nav a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+      border: 1px solid transparent;
+    }
+    .nav a:hover {
+      color: var(--text);
+      border-color: var(--line);
+      background: var(--soft);
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 8px 14px;
+      border-radius: 100px;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+    .eyebrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+    h1 {
+      font-size: clamp(2.1rem, 5vw, 3.4rem);
+      line-height: 1.1;
+      margin: 0 0 12px;
+      letter-spacing: -0.02em;
+      font-weight: 800;
+    }
+    .tagline {
+      font-size: 1.1rem;
+      color: var(--muted);
+      max-width: 60ch;
+      margin: 0 0 28px;
+    }
+    .strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 28px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 28px;
+      margin: 28px 0;
+    }
+    .strip .item { flex: 1 1 160px; min-width: 140px; }
+    .strip .num {
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--accent);
+      line-height: 1;
+      margin-bottom: 6px;
+    }
+    .strip .label { color: var(--muted); font-size: 13px; }
+    .hero-cta {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 12px 18px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--text);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover { border-color: var(--accent); background: var(--soft); }
+    .btn.primary {
+      background: var(--accent);
+      color: #07101a;
+      border-color: var(--accent);
+    }
+    .btn.primary:hover { background: #9de7ff; border-color: #9de7ff; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 22px 22px 18px;
+    }
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .card ul { margin: 0; padding-left: 20px; color: var(--text); }
+    .card li { margin-bottom: 6px; font-size: 14.5px; }
+    .sec {
+      margin: 36px 0;
+    }
+    .sec h2 {
+      font-size: 1.2rem;
+      margin: 0 0 14px;
+      font-weight: 700;
+    }
+    .note {
+      background: rgba(125, 211, 252, 0.04);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--accent);
+      padding: 14px 16px;
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+    .check {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+      margin: 36px 0;
+    }
+    .chip {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .chip .ico {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: var(--soft);
+      flex: 0 0 24px;
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+    }
+    .chip .ico svg { width: 14px; height: 14px; }
+    .chip .t { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+    .chip .d { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+    footer {
+      margin-top: 48px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    footer a { color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; }
+    footer a:hover { color: var(--text); border-color: var(--muted); }
+    .actions { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 6px 12px;
+      border-radius: 100px;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 14px;
+      width: fit-content;
+    }
+    .status-badge b { color: var(--text); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="masthead">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3c-1 2-2 4-2 6 0 3 2 5 4 5s4-2 4-5c0-2-1-4-2-6z"/>
+            <path d="M12 14v5"/>
+            <path d="M9 20h6"/>
+            <path d="M8 10c-1-1-2-2-2-3 1 1 2 2 2 3z"/>
+            <path d="M16 10c1-1 2-2 2-3-1 1-2 2-2 3z"/>
+          </svg>
+        </div>
+        <div>
+          ECHOFORGE
+          <small>workspace history &amp; environment-change engine</small>
+        </div>
+      </div>
+      <div class="nav">
+        <a href="#what">What it is</a>
+        <a href="#what-it-is-not">What it is not</a>
+        <a href="#status">Status</a>
+        <a href="#privacy">Privacy</a>
+      </div>
+    </div>
+
+    <div>
+      <span class="eyebrow"><span class="dot"></span> local-first · Rust · SQLite · read-only toward workspaces</span>
+      <h1>Know what changed<br>in your workspace.</h1>
+      <p class="tagline">
+        ECHOFORGE records explicitly authorized workspace metadata and filesystem events.
+        It stores only what you approve, keeps your data local, and never sends workspace
+        files off your machine.
+      </p>
+      <div class="hero-cta">
+        <a class="btn primary" href="https://github.com/Parrot-tries/echoforge">View the repository</a>
+        <a class="btn" href="README.md">Read the README</a>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div class="item"><div class="num">M0–M2</div><div class="label">Milestones complete locally</div></div>
+      <div class="item"><div class="num">91</div><div class="label">Tests passing on Windows</div></div>
+      <div class="item"><div class="num">3</div><div class="label">CLI commands live</div></div>
+      <div class="item"><div class="num">0</div><div class="label">Network calls by default</div></div>
+    </div>
+
+    <div class="sec" id="what">
+      <h2>What it is</h2>
+      <div class="check">
+        <div class="chip">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12l5 5L20 7"/></svg></div>
+          <div>
+            <div class="t">Explicit consent before any observation</div>
+            <div class="d">You enroll a workspace and choose what to record. Metadata and content hashing are separate, opt-in choices.</div>
+          </div>
+        </div>
+        <div class="chip">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3c-1 2-2 4-2 6 0 3 2 5 4 5s4-2 4-5 4-5 4 2 4 5c0 2-1 4-2 6z"/><path d="M12 14v5"/><path d="M9 20h6"/></svg></div>
+          <div>
+            <div class="t">Local-first by default</div>
+            <div class="d">Data lives in a local SQLite database. No telemetry or network calls happen by default.</div>
+          </div>
+        </div>
+        <div class="chip">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/></svg></div>
+          <div>
+            <div class="t">Safe read-only toward workspaces</div>
+            <div class="d">It only scans and reads workspace files. It does not modify or delete your workspace contents.</div>
+          </div>
+        </div>
+        <div class="chip">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6-6 6 6"/><path d="M6 15l6 6 6-6"/></svg></div>
+          <div>
+            <div class="t">Filesystem observer with ignore rules</div>
+            <div class="d">A watch loop records file changes. You can exclude paths with dry-run preview first.</div>
+          </div>
+        </div>
+        <div class="chip">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+          <div>
+            <div class="t">Backups you can verify</div>
+            <div class="d">Backup create writes a consistent snapshot plus a JSON manifest. Backup verify checks it read-only before restore.</div>
+          </div>
+        </div>
+        <div class="chip">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M8 12h8"/></svg></div>
+          <div>
+            <div class="t">Typed errors and honest commands</div>
+            <div class="d">Unknown, excluded, inaccessible, unobserved, and unchanged are reported separately. Unavailable commands do nothing and exit 6.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec" id="what-it-is-not">
+      <h2>What it is not</h2>
+      <div class="card">
+        <h3>A system monitor</h3>
+        <ul>
+          <li>It does not watch your whole system.</li>
+          <li>It does not collect environment variables, credentials, clipboard, or other private data.</li>
+        </ul>
+      </div>
+      <div class="card" style="margin-top:14px;">
+        <h3>A backup utility</h3>
+        <ul>
+          <li>Backups exist, but they are a verified snapshot feature, not the whole product.</li>
+          <li>Backups are not encrypted or signed by default.</li>
+        </ul>
+      </div>
+      <div class="card" style="margin-top:14px;">
+        <h3>A cloud analytics platform</h3>
+        <ul>
+          <li>It is designed to keep workspace history local.</li>
+          <li>It does not phone home or build profiles of your usage.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sec" id="status">
+      <h2>Status</h2>
+      <div class="note">
+        Pre-release. M0, M1, and M2 are complete and verified locally on Windows.
+        The working build has <code>init</code>, workspace enrollment controls, exclusion rules with dry-run,
+        the filesystem observer, <code>config show</code>, <code>health</code>, <code>doctor</code>,
+        and <code>backup create</code> / <code>backup verify</code>.
+      </div>
+      <div class="status-badge">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>
+        Live commands: <b>init</b>, <b>config show</b>, <b>workspace add/list/show/pause/resume/forget</b>,
+        <b>workspace exclude list/add/remove</b>, <b>observe start/status/stop</b>,
+        <b>health</b>, <b>doctor</b>, <b>backup create</b>, <b>backup verify</b>
+      </div>
+      <div class="status-badge" style="margin-top:8px;">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>
+        Unavailable: <b>timeline</b>, <b>snapshot create/compare</b>, <b>drift scan</b>, <b>graph explore</b>,
+        <b>search</b>, <b>tui</b> — they are stubs and exit 6.
+      </div>
+    </div>
+
+    <div class="sec" id="privacy">
+      <h2>Privacy and consent</h2>
+      <div class="note">
+        The stored scope controls what is recorded. Content hashing is off unless you also pass <code>--content-hash</code>.
+        Metadata is stored only when the stored metadata scope is true. Missing filesystem-event consent refuses observation.
+      </div>
+      <div class="actions" style="margin-top:14px;">
+        <a class="btn" href="docs/PRIVACY.md">Privacy model</a>
+        <a class="btn" href="docs/THREAT_MODEL.md">Threat model</a>
+        <a class="btn" href="docs/RECOVERY.md">Backup &amp; recovery</a>
+        <a class="btn" href="docs/ROADMAP.md">Roadmap</a>
+      </div>
+    </div>
+
+    <footer>
+      <div>ECHOFORGE is a local-first workspace history and environment-change explanation engine.</div>
+      <div style="margin-top:6px;">
+        Repository by <a href="https://github.com/Parrot-tries/echoforge">Parrot-tries/echoforge</a>.
+        This landing page is a project file. It is not a production release announcement.
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
