@@ -1911,7 +1911,16 @@ mod tests {
         let handle = tokio::spawn(async move { run_observer(&app_for_task, "Hash Alpha").await });
         let running_deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            if observer_status(&app).await.unwrap().state == "running" {
+            let status = observer_status(&app).await.unwrap();
+            // Also wait for the startup baseline scan to finish. If the file is
+            // created while that scan is still running, the scan indexes it and
+            // the watcher hint is recorded as `modified`, not `created`.
+            let baseline_done = status
+                .observation
+                .as_ref()
+                .map(|view| view.checkpoint.is_some())
+                .unwrap_or(false);
+            if status.state == "running" && baseline_done {
                 break;
             }
             if Instant::now() >= running_deadline {
