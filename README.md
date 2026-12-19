@@ -4,9 +4,9 @@
 
 # ECHOFORGE
 
-**The Digital Environment Time Machine.**
+   The Digital Environment Time Machine.
 
-_Observe. Understand. Travel._
+Observe, Understand, Travel:
 
 [![Rust](https://img.shields.io/badge/Rust-stable-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Local-first](https://img.shields.io/badge/local--first-no%20telemetry-2f6fbe)](#privacy-first)
