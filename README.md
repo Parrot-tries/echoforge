@@ -19,7 +19,7 @@ _Observe. Understand. Travel._
 
 </div>
 
-ECHOFORGE is a local-first Rust application that records explicitly authorized workspace metadata and filesystem events, then makes that history searchable, comparable and explainable. It is a workspace history and environment-change explanation engine. It is **not** a system monitor, backup utility, task manager, antivirus or cloud analytics platform.
+ECHOFORGE is a local-first Rust application that records explicitly authorized workspace metadata and filesystem events. It is designed to make that history searchable, comparable and explainable; in this pre-release build, timeline, snapshot comparison, search and the TUI are not available yet. It is a workspace history and environment-change explanation engine. It is **not** a system monitor, backup utility, task manager, antivirus or cloud analytics platform.
 
 > **Status: pre-release (M0, M1 and M2 complete; `backup create` / `backup verify` implemented early from M9).** The working build has `init`, explicit workspace enrollment controls (add, list, show, pause, resume, forget), exclusion rules with dry-run, the filesystem observer (`observe start`, `status`, `stop`), `config show`, `health`, `doctor`, `backup create` and `backup verify`. Timeline, snapshots, drift, graph, search and the TUI are clearly marked unavailable in the CLI and do nothing. See [BUILD_STATUS.md](BUILD_STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md). No production release is claimed.
 

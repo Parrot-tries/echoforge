@@ -339,7 +339,7 @@
     </section>
 
     <div class="strip">
-      <div class="item"><div class="num">M0–M2</div><div class="label">Milestones complete</div></div>
+      <div class="item"><div class="num">M0–M2</div><div class="label">Milestones complete locally</div></div>
       <div class="item"><div class="num">91</div><div class="label">Tests passing</div></div>
       <div class="item"><div class="num">0</div><div class="label">Network calls by default</div></div>
       <div class="item"><div class="num">100%</div><div class="label">Local data</div></div>
@@ -352,7 +352,7 @@
           <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
           <div>
             <div class="t">Explicit consent before any observation</div>
-            <div class="d">You enroll a workspace and choose what to record. Metadata and content hashing are separate, opt-in choices.</div>
+            <div class="d">You enroll a workspace and choose what to record. Metadata is collected only under consent; content hashing is a separate opt-in.</div>
           </div>
         </div>
         <div class="chip">
@@ -380,14 +380,14 @@
           <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
           <div>
             <div class="t">Backups you can verify</div>
-            <div class="d">Backup create writes a consistent snapshot plus a JSON manifest. Backup verify checks it read-only before restore.</div>
+            <div class="d">Backup create writes a consistent snapshot plus a JSON manifest. Backup verify checks it read-only before you do a manual restore.</div>
           </div>
         </div>
         <div class="chip">
           <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/></svg></div>
           <div>
             <div class="t">Typed errors and honest commands</div>
-            <div class="d">Unknown, excluded, inaccessible, unobserved, and unchanged are reported separately. Unavailable commands do nothing and exit 6.</div>
+            <div class="d">Excluded items, inaccessible paths and incomplete scans are reported separately. Unavailable commands do nothing and exit 6.</div>
           </div>
         </div>
       </div>
