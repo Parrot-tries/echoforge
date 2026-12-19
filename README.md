@@ -15,7 +15,7 @@ _Observe. Understand. Travel._
 [![License: MIT](https://img.shields.io/badge/license-MIT-8a6d3b)](LICENSE)
 [![Status](https://img.shields.io/badge/status-pre--release-fbf7ee?labelColor=8a6d3b)](#what-works-in-this-build)
 
-[Landing page](https://parrot-tries.github.io/echoforge/) · [CLI reference](docs/CLI_REFERENCE.md) · [Privacy](docs/PRIVACY.md) · [Threat model](docs/THREAT_MODEL.md)
+[Landing page](https://parrot-tries.github.io/echoforge/) · [Releases](https://github.com/Parrot-tries/echoforge/releases) · [CLI reference](docs/CLI_REFERENCE.md) · [Privacy](docs/PRIVACY.md) · [Threat model](docs/THREAT_MODEL.md)
 
 </div>
 
