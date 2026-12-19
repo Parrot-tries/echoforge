@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" role="img" aria-label="ECHOFORGE consent and observation flow">
+  <rect width="960" height="300" rx="18" fill="#ffffff"/>
+  <rect x="1" y="1" width="958" height="298" rx="17" fill="none" stroke="#e7e0d2"/>
+  <text x="40" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#6b7380" letter-spacing="2">CONSENT → OBSERVE → EXPLAIN</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <g>
+      <rect x="40" y="84" width="190" height="128" rx="14" fill="#fbf8f1" stroke="#e7dcc4"/>
+      <text x="60" y="118" font-size="15" font-weight="700" fill="#111418">1 · Enroll</text>
+      <text x="60" y="142" font-size="12" fill="#5b6472">explicit --consent</text>
+      <text x="60" y="160" font-size="12" fill="#5b6472">safe roots only</text>
+      <text x="60" y="178" font-size="12" fill="#5b6472">metadata off by default</text>
+    </g>
+    <g>
+      <rect x="265" y="84" width="190" height="128" rx="14" fill="#eef4fc" stroke="#b7cde9"/>
+      <text x="285" y="118" font-size="15" font-weight="700" fill="#111418">2 · Observe</text>
+      <text x="285" y="142" font-size="12" fill="#5b6472">bounded queue</text>
+      <text x="285" y="160" font-size="12" fill="#5b6472">ignore rules</text>
+      <text x="285" y="178" font-size="12" fill="#5b6472">honest gaps</text>
+    </g>
+    <g>
+      <rect x="490" y="84" width="190" height="128" rx="14" fill="#fbf8f1" stroke="#e7dcc4"/>
+      <text x="510" y="118" font-size="15" font-weight="700" fill="#111418">3 · Reconcile</text>
+      <text x="510" y="142" font-size="12" fill="#5b6472">scan vs indexed</text>
+      <text x="510" y="160" font-size="12" fill="#5b6472">checkpoints</text>
+      <text x="510" y="178" font-size="12" fill="#5b6472">incomplete ≠ deleted</text>
+    </g>
+    <g>
+      <rect x="715" y="84" width="205" height="128" rx="14" fill="#eef4fc" stroke="#b7cde9"/>
+      <text x="735" y="118" font-size="15" font-weight="700" fill="#111418">4 · Verify</text>
+      <text x="735" y="142" font-size="12" fill="#5b6472">backup create</text>
+      <text x="735" y="160" font-size="12" fill="#5b6472">backup verify</text>
+      <text x="735" y="178" font-size="12" fill="#5b6472">health · doctor</text>
+    </g>
+    <g stroke="#8aa6c9" stroke-width="2" fill="none" stroke-linecap="round">
+      <path d="M230 148 H 265"/><path d="M455 148 H 490"/><path d="M680 148 H 715"/>
+    </g>
+    <g fill="#8aa6c9">
+      <path d="M263 143 l8 5 -8 5z"/><path d="M488 143 l8 5 -8 5z"/><path d="M713 143 l8 5 -8 5z"/>
+    </g>
+    <text x="40" y="256" font-size="12" fill="#6b7380">Local only. No telemetry. No network code. Workspace files are never modified or deleted.</text>
+  </g>
+</svg>

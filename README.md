@@ -1,8 +1,23 @@
+<div align="center">
+
+<img src="docs/assets/hero.png" alt="ECHOFORGE hero illustration: a calm workspace with a glass hourglass and documents" width="880">
+
 # ECHOFORGE
 
 **The Digital Environment Time Machine.**
 
 _Observe. Understand. Travel._
+
+[![Rust](https://img.shields.io/badge/Rust-stable-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Local-first](https://img.shields.io/badge/local--first-no%20telemetry-2f6fbe)](#privacy-first)
+[![Tests](https://img.shields.io/badge/tests-91%20passing-brightgreen)](#development-checks)
+[![SQLite](https://img.shields.io/badge/storage-SQLite-1f4f8f?logo=sqlite&logoColor=white)](docs/DATA_MODEL.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8a6d3b)](LICENSE)
+[![Status](https://img.shields.io/badge/status-pre--release-fbf7ee?labelColor=8a6d3b)](#what-works-in-this-build)
+
+[Landing page](docs/landing.html) · [CLI reference](docs/CLI_REFERENCE.md) · [Privacy](docs/PRIVACY.md) · [Threat model](docs/THREAT_MODEL.md)
+
+</div>
 
 ECHOFORGE is a local-first Rust application that records explicitly authorized workspace metadata and filesystem events, then makes that history searchable, comparable and explainable. It is a workspace history and environment-change explanation engine. It is **not** a system monitor, backup utility, task manager, antivirus or cloud analytics platform.
 
@@ -64,7 +79,22 @@ Read [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/THREAT_MODEL.md](docs/THREAT_M
 
 Full flags, examples, JSON schema and exit codes: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 
+## How it works
+
+<p align="center">
+  <img src="docs/assets/consent-flow.svg" alt="Consent → Observe → Reconcile → Verify flow" width="920">
+</p>
+
+1. **Enroll** a workspace with explicit `--consent`. Unsafe roots are refused.
+2. **Observe** filesystem changes with a bounded queue and clear ignore rules.
+3. **Reconcile** watched changes with bounded scans and checkpoints. Incomplete scans are gaps, not deletions.
+4. **Verify** your history with `health`, `doctor`, `backup create` and `backup verify`.
+
 ## Architecture at a glance
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="ECHOFORGE architecture: CLI, app, core, storage, observer and local SQLite" width="920">
+</p>
 
 ```
 echoforge-cli (clap) ──► echoforge-app ──► echoforge-storage (SQLx + SQLite)

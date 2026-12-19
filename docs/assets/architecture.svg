@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" role="img" aria-label="ECHOFORGE architecture diagram">
+  <rect width="960" height="380" rx="18" fill="#fbf8f1"/>
+  <rect x="1" y="1" width="958" height="378" rx="17" fill="none" stroke="#e7e0d2"/>
+  <text x="40" y="46" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#6b7380" letter-spacing="2">ECHOFORGE · ARCHITECTURE</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <rect x="40" y="76" width="190" height="84" rx="12" fill="#ffffff" stroke="#c9d8ee"/>
+    <text x="58" y="108" font-size="15" font-weight="700" fill="#111418">echoforge-cli</text>
+    <text x="58" y="130" font-size="12" fill="#5b6472">clap · render · JSON</text>
+    <text x="58" y="146" font-size="12" fill="#5b6472">exit codes</text>
+
+    <rect x="290" y="66" width="220" height="104" rx="12" fill="#eef4fc" stroke="#b7cde9"/>
+    <text x="308" y="98" font-size="15" font-weight="700" fill="#111418">echoforge-app</text>
+    <text x="308" y="120" font-size="12" fill="#5b6472">init · workspace controls</text>
+    <text x="308" y="136" font-size="12" fill="#5b6472">exclusions · observer loop</text>
+    <text x="308" y="152" font-size="12" fill="#5b6472">health · doctor · backup</text>
+
+    <rect x="570" y="42" width="170" height="76" rx="12" fill="#ffffff" stroke="#c9d8ee"/>
+    <text x="588" y="72" font-size="14" font-weight="700" fill="#111418">echoforge-core</text>
+    <text x="588" y="92" font-size="12" fill="#5b6472">domain · consent</text>
+
+    <rect x="570" y="138" width="170" height="76" rx="12" fill="#ffffff" stroke="#c9d8ee"/>
+    <text x="588" y="168" font-size="14" font-weight="700" fill="#111418">storage</text>
+    <text x="588" y="188" font-size="12" fill="#5b6472">SQLx · SQLite</text>
+
+    <rect x="790" y="138" width="130" height="76" rx="12" fill="#ffffff" stroke="#c9d8ee"/>
+    <text x="808" y="168" font-size="14" font-weight="700" fill="#111418">SQLite</text>
+    <text x="808" y="188" font-size="12" fill="#5b6472">local file</text>
+
+    <rect x="290" y="220" width="220" height="96" rx="12" fill="#fdf3dd" stroke="#ead9b0"/>
+    <text x="308" y="252" font-size="15" font-weight="700" fill="#111418">echoforge-observer</text>
+    <text x="308" y="274" font-size="12" fill="#5b6472">notify · bounded queue</text>
+    <text x="308" y="290" font-size="12" fill="#5b6472">ignore rules · dedup</text>
+    <text x="308" y="306" font-size="12" fill="#5b6472">scan · reconcile · lock</text>
+
+    <rect x="40" y="226" width="190" height="84" rx="12" fill="#ffffff" stroke="#e7dcc4"/>
+    <text x="58" y="258" font-size="14" font-weight="700" fill="#111418">workspace (read-only)</text>
+    <text x="58" y="278" font-size="12" fill="#5b6472">never modified</text>
+    <text x="58" y="294" font-size="12" fill="#5b6472">never deleted</text>
+
+    <g stroke="#8aa6c9" stroke-width="2" fill="none" stroke-linecap="round">
+      <path d="M230 118 H 290"/>
+      <path d="M455 152 V 220"/>
+      <path d="M510 118 H 570"/>
+      <path d="M510 176 H 570"/>
+      <path d="M740 176 H 790"/>
+      <path d="M290 268 H 230"/>
+    </g>
+    <g fill="#8aa6c9">
+      <path d="M288 113 l8 5 -8 5z"/><path d="M450 218 l5 -8 5 8z"/>
+      <path d="M568 113 l8 5 -8 5z"/><path d="M568 171 l8 5 -8 5z"/>
+      <path d="M788 171 l8 5 -8 5z"/><path d="M232 263 l-8 5 8 5z"/>
+    </g>
+  </g>
+</svg>
