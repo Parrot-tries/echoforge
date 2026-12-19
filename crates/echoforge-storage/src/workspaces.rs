@@ -353,7 +353,7 @@ mod tests {
     async fn duplicate_path_and_name_are_explained() {
         let (_dir, db) = open_temp().await;
         let repo = WorkspaceRepository::new(&db);
-        let first = sample_workspace("Alpha", "/Synthetic/Alpha");
+        let first = sample_workspace("Alpha", "/synthetic/alpha");
         repo.insert(&first).await.unwrap();
 
         let same_path = sample_workspace("Different Name", "/synthetic/alpha");
