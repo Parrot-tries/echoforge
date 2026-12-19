@@ -242,17 +242,18 @@
     .badge-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
     .status-badge {
       display: inline-flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       background: var(--bg);
       border: 1px solid var(--line);
       padding: 7px 13px;
-      border-radius: 100px;
+      border-radius: 14px;
       font-size: 12.5px;
       color: var(--muted);
       width: fit-content;
+      max-width: 100%;
     }
-    .status-badge .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); flex: 0 0 8px; }
+    .status-badge .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); flex: 0 0 8px; margin-top: 6px; }
     .status-badge b { color: var(--ink); font-weight: 600; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 
@@ -474,16 +475,16 @@
       <div class="badge-row">
         <div class="status-badge">
           <span class="pulse"></span>
-          Live: <b>init</b>, <b>config show</b>, <b>workspace add/list/show/pause/resume/forget</b>,
+          <span>Live: <b>init</b>, <b>config show</b>, <b>workspace add/list/show/pause/resume/forget</b>,
           <b>workspace exclude list/add/remove</b>, <b>observe start/status/stop</b>,
-          <b>health</b>, <b>doctor</b>, <b>backup create</b>, <b>backup verify</b>
+          <b>health</b>, <b>doctor</b>, <b>backup create</b>, <b>backup verify</b></span>
         </div>
       </div>
       <div class="badge-row">
         <div class="status-badge">
           <span class="pulse" style="background:#c9b27a;"></span>
-          Unavailable: <b>timeline</b>, <b>snapshot create/compare</b>, <b>drift scan</b>, <b>graph explore</b>,
-          <b>search</b>, <b>tui</b> — they do nothing and exit 6.
+          <span>Unavailable: <b>timeline</b>, <b>snapshot create/compare</b>, <b>drift scan</b>, <b>graph explore</b>,
+          <b>search</b>, <b>tui</b> — they do nothing and exit 6.</span>
         </div>
       </div>
     </section>
