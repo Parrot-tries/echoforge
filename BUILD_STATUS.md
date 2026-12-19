@@ -6,7 +6,7 @@ Last updated: 2026-12-18. Status legend: **Done** (implemented and verified loca
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| M0 | Repository inspection, architecture decisions, Rust workspace, CI | **Done** (local checks pass; CI workflow committed but not yet run on GitHub) |
+| M0 | Repository inspection, architecture decisions, Rust workspace, CI | **Done** (local checks pass; GitHub Actions CI passes on ubuntu-latest, windows-latest and macos-latest) |
 | M1 | Domain types, SQLite, config, `init`, workspace enrollment and controls | **Done** |
 | M2 | Filesystem observer, bounded queue, ignore rules with dry-run, reconciliation with checkpoints | **Done** (local checks and release demo pass on Windows; Linux/macOS observer behavior not yet run here) |
 | M3 | Timeline storage, ordering, pagination, filters, JSON | Not started (event normalization and dedup were delivered in M2) |
@@ -89,8 +89,8 @@ Defects found and fixed during M2 (all from checks, none hidden):
 
 Not yet verified for M2:
 
-- Linux and macOS observer behavior locally (only Windows was run here). The Unix `kill(pid, 0)` liveness path and Unix symlink scan test are compiled/run only on Unix CI, which has not been run here.
-- GitHub Actions CI on ubuntu-latest / windows-latest / macos-latest (workflow exists; repository not pushed to a remote yet).
+- Linux and macOS observer behavior locally (only Windows was run on this machine). The Unix `kill(pid, 0)` liveness path and Unix symlink scan test run on the Linux and macOS CI jobs and pass there.
+- CI on ubuntu-latest / windows-latest / macos-latest: passing (fmt, clippy with `-D warnings`, `cargo test --workspace`, release build). On Linux and macOS the workspace runs 93 tests instead of 91 because two Unix-only tests are compiled in (core 29, observer 21). A test fix on 2026-12-19 changed one duplicate-path test to use a single path spelling, because the earlier version relied on Windows case-insensitive paths.
 - Live end-to-end queue overflow and watcher-error paths (collector drop counting and storage gap/recovery are unit-tested; the app loop's overflow branch is not driven by an end-to-end test).
 - Live end-to-end incomplete-scan reconciliation and `scan_incomplete` gap recovery (scan limits and diff semantics are unit-tested; storage gap recovery is tested).
 - Ctrl+C stop, `observer_stop_timeout`, and `workspace_removed` stop in a live CLI run (pause stop, cooperative stop and stale lock are tested end-to-end).
@@ -112,7 +112,7 @@ Not yet verified for M2:
 - Without metadata consent, change detection relies on hints and cannot compare size/mtime; repeated identical modified hints are deduplicated and counted.
 - The data directory must not equal the workspace root (`data_dir_overlaps_workspace`); a data directory strictly inside the workspace is excluded internally.
 - Per-workspace configuration overrides are not implemented yet (config is global for the data directory).
-- Windows is tested locally. Linux and macOS jobs exist in CI but are not yet verified here.
+- Windows is tested locally. Linux and macOS are covered by CI only; no interactive Linux or macOS run was done here.
 - On Unix, removable/network mounts are not classified (Windows uses `GetDriveTypeW` and UNC detection); root and home checks apply on all platforms.
 - Paths must be valid UTF-8 for storage. Non-UTF-8 paths are rejected at enrollment and skipped as inaccessible during scanning.
 - `backup create` and `backup verify` exist, but automatic restore is not implemented yet (M9). Restore is manual and documented in docs/RECOVERY.md (verify first, restore into a staging directory).
