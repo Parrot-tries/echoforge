@@ -8,6 +8,7 @@
 
 _Observe. Understand. Travel._
 
+[![CI](https://github.com/Parrot-tries/echoforge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Parrot-tries/echoforge/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Local-first](https://img.shields.io/badge/local--first-no%20telemetry-2f6fbe)](#privacy-first)
 [![Tests](https://img.shields.io/badge/tests-91%20passing-brightgreen)](#development-checks)
@@ -23,7 +24,12 @@ ECHOFORGE is a local-first Rust application that records explicitly authorized w
 
 > **Status: pre-release (M0, M1 and M2 complete; `backup create` / `backup verify` implemented early from M9).** The working build has `init`, explicit workspace enrollment controls (add, list, show, pause, resume, forget), exclusion rules with dry-run, the filesystem observer (`observe start`, `status`, `stop`), `config show`, `health`, `doctor`, `backup create` and `backup verify`. Timeline, snapshots, drift, graph, search and the TUI are clearly marked unavailable in the CLI and do nothing. See [BUILD_STATUS.md](BUILD_STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md). No production release is claimed.
 
-## Try it
+## Contents
+
+- [Quick start](#quick-start) · [Privacy first](#privacy-first) · [What works in this build](#what-works-in-this-build)
+- [How it works](#how-it-works) · [Architecture at a glance](#architecture-at-a-glance) · [Development checks](#development-checks) · [Documentation](#documentation)
+
+## Quick start
 
 ```bash
 cd echoforge
