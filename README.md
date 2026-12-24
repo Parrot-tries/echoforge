@@ -27,12 +27,13 @@ ECHOFORGE is a local-first Rust application that records explicitly authorized w
 ## Contents
 
 - [Quick start](#quick-start) · [Privacy first](#privacy-first) · [What works in this build](#what-works-in-this-build)
-- [How it works](#how-it-works) · [Architecture at a glance](#architecture-at-a-glance) · [Development checks](#development-checks) · [Documentation](#documentation)
+- [How it works](#how-it-works) · [Architecture at a glance](#architecture-at-a-glance) · [Repository map](#repository-map) · [Development checks](#development-checks) · [Documentation](#documentation)
 
 ## Quick start
 
+Run from the repository root:
+
 ```bash
-cd echoforge
 cargo build --release
 target/release/echoforge init
 target/release/echoforge workspace add ./examples/synthetic-workspace --name "Synthetic Demo" --consent
@@ -115,6 +116,22 @@ echoforge-cli (clap) ──► echoforge-app ──► echoforge-storage (SQLx +
 - **echoforge-cli** — Clap command tree, human rendering, versioned JSON envelope (`schema_version: 1`), stable exit codes.
 
 Detailed design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATA_MODEL.md](docs/DATA_MODEL.md), [docs/adr/](docs/adr/) (see ADR-0006 for the observer and reconciliation design).
+
+## Repository map
+
+```text
+crates/
+  echoforge-core/        domain types, invariants, typed errors
+  echoforge-observer/    collector, ignore rules, scan and reconcile, lock
+  echoforge-storage/     SQLite via SQLx, migrations, repositories
+  echoforge-app/         orchestration for every command
+  echoforge-cli/         clap tree, rendering, versioned JSON, exit codes
+docs/
+  adr/                   ADR-0001 to ADR-0006
+  assets/                architecture and consent-flow diagrams, hero image
+examples/
+  synthetic-workspace/   labelled demo data for the Quick start walkthrough
+```
 
 ## Development checks
 
