@@ -24,9 +24,21 @@ ECHOFORGE is a local-first Rust application that records explicitly authorized w
 
 > **Status: pre-release (M0, M1 and M2 complete; `backup create` / `backup verify` implemented early from M9).** The working build has `init`, explicit workspace enrollment controls (add, list, show, pause, resume, forget), exclusion rules with dry-run, the filesystem observer (`observe start`, `status`, `stop`), `config show`, `health`, `doctor`, `backup create` and `backup verify`. Timeline, snapshots, drift, graph, search and the TUI are clearly marked unavailable in the CLI and do nothing. See [BUILD_STATUS.md](BUILD_STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md). No production release is claimed.
 
+## At a glance
+
+| | |
+| --- | --- |
+| Language | Rust (edition 2021), five-crate workspace |
+| Interface | Command line (`echoforge`), human-readable or `--json` |
+| Storage | SQLite via SQLx, WAL and `synchronous=FULL`, embedded migrations |
+| Network | None: no telemetry, no cloud calls, no network code |
+| Platforms | CI on Ubuntu, Windows and macOS; feature work verified locally on Windows (see [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md)) |
+| Status | Pre-release: M0–M2 plus `backup create` and `backup verify` |
+| License | MIT |
+
 ## Contents
 
-- [Quick start](#quick-start) · [Privacy first](#privacy-first) · [What works in this build](#what-works-in-this-build)
+- [At a glance](#at-a-glance) · [Quick start](#quick-start) · [Privacy first](#privacy-first) · [What works in this build](#what-works-in-this-build)
 - [How it works](#how-it-works) · [Architecture at a glance](#architecture-at-a-glance) · [Repository map](#repository-map) · [Development checks](#development-checks) · [Documentation](#documentation)
 
 ## Quick start
