@@ -31,7 +31,7 @@ ECHOFORGE is a local-first Rust application that records explicitly authorized w
 
 ## Quick start
 
-Run from the repository root:
+Requires a stable Rust toolchain (edition 2021; built and tested with Rust 1.100). Run from the repository root:
 
 ```bash
 cargo build --release
@@ -150,4 +150,8 @@ CI (`.github/workflows/ci.yml`) runs these on Ubuntu, Windows and macOS. Locally
 - [Privacy](docs/PRIVACY.md) · [Threat model](docs/THREAT_MODEL.md) · [Recovery guide](docs/RECOVERY.md)
 - [Platform support](docs/PLATFORM_SUPPORT.md) · [Roadmap](docs/ROADMAP.md)
 - [ADRs](docs/adr/) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
-- [Build status](BUILD_STATUS.md) · [License](LICENSE) (MIT)
+- [Build status](BUILD_STATUS.md)
+
+## License
+
+MIT. See [LICENSE](LICENSE).
